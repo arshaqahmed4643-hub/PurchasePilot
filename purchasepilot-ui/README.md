@@ -1,10 +1,31 @@
 # PurchasePilot UI
 
-This is a local prototype for manually saving receipts and viewing purchases, spending, return deadlines, and warranties. Receipts are stored in this browser's localStorage on this device.
+PurchasePilot saves purchases and receipt photos on this device. Use the dashboard to view purchases, spending, return deadlines, and warranties.
 
-## Start on Windows
+## Build the Windows desktop app
 
-In PowerShell, from this folder, run:
+With Node.js 24 or later, run these commands from this folder:
+
+```powershell
+npm ci
+npm run package:win
+```
+
+Open the PurchasePilot executable in `release/`. The Windows x64 build launches from the executable and starts its own backend. Purchases and receipt photos are stored in a SQLite database in the app's Windows user-data directory.
+
+To open the desktop app from source during development, run `npm run desktop` after installing dependencies.
+
+## Scan a receipt
+
+1. Open **Receipt Library** and choose **Use Camera** or upload a JPEG, PNG, or WebP image up to 12 MiB.
+2. Take a photo if you chose the camera. PurchasePilot saves the image to the library and uses Tesseract.js to suggest the merchant, purchase date, and total.
+3. Review the suggestions, enter any missing fields, and save. Open the purchase details to see its original receipt photo.
+
+If the scan fails, select the saved photo in the library to retry or enter the details manually. Text recognition runs on the device.
+
+## Run the development server on Windows
+
+After installing dependencies with `npm ci`, run the following from this folder in PowerShell:
 
 ```powershell
 .\start.cmd
@@ -13,6 +34,8 @@ In PowerShell, from this folder, run:
 Then open <http://127.0.0.1:4173/>. Keep the PowerShell window open while using the app. Press `Ctrl+C` to stop it.
 
 The launcher uses the Node.js runtime bundled with Codex when available. If it is unavailable, the launcher uses a Node.js installation on your PATH. It will tell you if neither is available.
+
+The development server uses a separate database from the desktop app. If you used the earlier browser prototype, open the development server at the same address and port in the same browser profile to import existing purchases into that database.
 
 If port 4173 is already in use, start on another port:
 

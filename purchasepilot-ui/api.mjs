@@ -1,0 +1,129 @@
+import { isRecord } from './dist/model.js';
+
+const imageLimit = 12 * 1024 * 1024;
+const recordLimit = 8 * 1024 * 1024;
+const imageSignatures = {
+  'image/jpeg': bytes => bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
+  'image/png': bytes => bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')),
+  'image/webp': bytes => bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
+};
+
+class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function json(res, status, body, headers) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...headers }).end(JSON.stringify(body));
+}
+
+async function bodyBytes(req, limit) {
+  const chunks = [];
+  let length = 0;
+  if (Number(req.headers['content-length']) > limit) {
+    req.resume();
+    throw new ApiError(413, 'This file or request is too large.');
+  }
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    length += chunk.length;
+    if (length > limit) {
+      req.resume();
+      throw new ApiError(413, 'This file or request is too large.');
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, length);
+}
+
+async function purchases(req, res, storage) {
+  if (req.method === 'GET') {
+    const { records, etag } = storage.getPurchases();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ETag: etag }).end(records);
+    return;
+  }
+  if (req.method !== 'PUT') {
+    json(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET, PUT' });
+    return;
+  }
+  if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    throw new ApiError(415, 'Send purchases as JSON.');
+  }
+  const body = await bodyBytes(req, recordLimit);
+  let records;
+  try {
+    records = JSON.parse(body.toString('utf8'));
+  } catch {
+    throw new ApiError(400, 'Invalid JSON.');
+  }
+  if (!Array.isArray(records) || !records.every(record => isRecord(record) &&
+      (record.receiptImageId === undefined || typeof record.receiptImageId === 'string')) ||
+      new Set(records.map(record => record.id)).size !== records.length) {
+    throw new ApiError(400, 'Invalid purchase records.');
+  }
+  const result = storage.savePurchases(JSON.stringify(records), req.headers['if-match']);
+  if (result.conflict) {
+    json(res, 412, { error: 'Purchases have changed. Reload and retry.' }, { ETag: result.etag });
+    return;
+  }
+  json(res, 200, records, { ETag: result.etag });
+}
+
+async function receipts(req, res, storage) {
+  if (req.method === 'GET') {
+    json(res, 200, storage.listImages());
+    return;
+  }
+  if (req.method !== 'POST') {
+    json(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET, POST' });
+    return;
+  }
+  const type = req.headers['content-type']?.toLowerCase();
+  if (!Object.hasOwn(imageSignatures, type)) {
+    throw new ApiError(415, 'Choose a JPEG, PNG, or WebP image.');
+  }
+  let name;
+  try {
+    name = decodeURIComponent(req.headers['x-receipt-name'] || 'receipt').trim();
+  } catch {
+    throw new ApiError(400, 'Invalid receipt filename.');
+  }
+  if (!name || name.length > 255 || /[\u0000-\u001f\u007f]/u.test(name)) {
+    throw new ApiError(400, 'Invalid receipt filename.');
+  }
+  const image = await bodyBytes(req, imageLimit);
+  if (!imageSignatures[type](image)) {
+    throw new ApiError(400, 'The file does not match the selected image format.');
+  }
+  json(res, 201, storage.addImage(name, type, image));
+}
+
+export async function handleApi(req, res, storage, path) {
+  try {
+    if (path === '/api/purchases') {
+      await purchases(req, res, storage);
+      return;
+    }
+    if (path === '/api/receipts') {
+      await receipts(req, res, storage);
+      return;
+    }
+    const match = /^\/api\/receipts\/([\da-f-]{36})\/image$/u.exec(path);
+    if (match) {
+      if (req.method !== 'GET') {
+        json(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' });
+        return;
+      }
+      const image = storage.getImage(match[1]);
+      if (image) {
+        res.writeHead(200, { 'Content-Type': image.type, 'Content-Length': image.content.length }).end(image.content);
+        return;
+      }
+    }
+    json(res, 404, { error: 'Not found.' });
+  } catch (error) {
+    if (!(error instanceof ApiError)) console.error(error);
+    json(res, error.status || 500, { error: error.status ? error.message : 'PurchasePilot could not finish this request.' });
+  }
+}

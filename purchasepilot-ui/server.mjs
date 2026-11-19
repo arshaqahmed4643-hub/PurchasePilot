@@ -1,25 +1,90 @@
 import http from 'node:http';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
-import { resolve, extname, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { homedir } from 'node:os';
+import { extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { handleApi } from './api.mjs';
+import { openStorage } from './storage.mjs';
 
-const root = fileURLToPath(new URL('./dist/', import.meta.url));
-const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
-const server = http.createServer(async (req, res) => {
-  try {
-    const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-    const target = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
-    if (!target.startsWith(resolve(root) + sep)) {
+const root = resolve(fileURLToPath(new URL('./dist/', import.meta.url)));
+const modules = fileURLToPath(new URL('./node_modules/', import.meta.url));
+const defaultDataDirectory = join(process.env.LOCALAPPDATA || join(homedir(), '.local', 'share'), 'PurchasePilot');
+const mime = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.wasm': 'application/wasm',
+  '.gz': 'application/gzip'
+};
+const ocrAssets = {
+  'tesseract.min.js': 'tesseract.js/dist/tesseract.min.js',
+  'worker.min.js': 'tesseract.js/dist/worker.min.js',
+  'eng.traineddata.gz': '@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'
+};
+
+function staticFile(pathname) {
+  if (pathname.startsWith('/ocr/')) {
+    const name = pathname.slice('/ocr/'.length);
+    if (Object.hasOwn(ocrAssets, name)) return join(modules, ocrAssets[name]);
+    if (/^tesseract-core(?:-relaxedsimd|-simd)?(?:-lstm)?\.wasm(?:\.js)?$/u.test(name)) {
+      return join(modules, 'tesseract.js-core', name);
+    }
+    return null;
+  }
+  const target = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
+  return target.startsWith(root + sep) ? target : null;
+}
+
+export async function startServer({ port = Number(process.env.PORT || 4173), dataDir = process.env.PURCHASEPILOT_DATA_DIR || defaultDataDirectory } = {}) {
+  const storage = openStorage(dataDir);
+  const server = http.createServer(async (req, res) => {
+    const host = req.headers.host;
+    const activePort = server.address().port;
+    const hosts = [`127.0.0.1:${activePort}`, `localhost:${activePort}`];
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (!hosts.includes(host) || req.headers['sec-fetch-site'] === 'cross-site' ||
+        (req.headers.origin && req.headers.origin !== `http://${host}`)) {
       res.writeHead(403).end('Forbidden');
       return;
     }
-    const body = await readFile(target);
-    res.writeHead(200, { 'Content-Type': mime[extname(target)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(body);
-  } catch {
-    res.writeHead(404).end('Not found');
+    try {
+      const pathname = decodeURIComponent(new URL(req.url, `http://${host}`).pathname);
+      if (pathname.startsWith('/api/')) {
+        await handleApi(req, res, storage, pathname);
+        return;
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, HEAD' }).end('Method not allowed');
+        return;
+      }
+      const target = staticFile(pathname);
+      if (!target) {
+        res.writeHead(404).end('Not found');
+        return;
+      }
+      const body = await readFile(target);
+      res.writeHead(200, { 'Content-Type': mime[extname(target)] || 'application/octet-stream' });
+      res.end(req.method === 'HEAD' ? undefined : body);
+    } catch {
+      res.writeHead(404).end('Not found');
+    }
+  });
+  try {
+    server.listen(port, '127.0.0.1');
+    await once(server, 'listening');
+  } catch (error) {
+    storage.close();
+    throw error;
   }
-});
-server.listen(Number(process.env.PORT || 4173), '127.0.0.1', () => {
-  console.log(`PurchasePilot is ready at http://127.0.0.1:${server.address().port}`);
-});
+  server.once('close', () => storage.close());
+  return server;
+}
 
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  const server = await startServer();
+  console.log(`PurchasePilot is ready at http://127.0.0.1:${server.address().port}`);
+}

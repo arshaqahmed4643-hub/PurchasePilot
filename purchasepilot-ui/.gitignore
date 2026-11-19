@@ -1,4 +1,5 @@
 node_modules/
+release/
 *.tar.gz
 *.log
 .DS_Store

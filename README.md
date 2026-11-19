@@ -64,4 +64,4 @@ Proposal and planning stage. The features above describe the intended prototype 
 
 ## Current UI prototype (November 2026)
 
-The working manual receipt dashboard is in [purchasepilot-ui](purchasepilot-ui/README.md). It supports local receipt entry, editing, deletion, spending summaries, return deadlines, and warranty reminders. Data is stored in the browser for this prototype. On Windows, open that folder and run `./start.cmd` from PowerShell. The Python, Flask, SQLite, and AI features above remain planned work.
+The [PurchasePilot app](purchasepilot-ui/README.md) supports manual purchase entry, receipt photo capture and upload, on-device text recognition, spending summaries, return deadlines, and warranty reminders. The implementation uses a JavaScript interface, Node.js, and local SQLite storage. See the app README for Windows desktop build and browser development instructions. The document-grounded purchase assistant remains planned work.

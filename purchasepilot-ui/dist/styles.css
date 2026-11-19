@@ -2,5 +2,36 @@
 @media(max-width:900px){.shell{grid-template-columns:150px minmax(0,1fr)}.brand{font-size:13px}.brand-icon{font-size:24px}.main{padding:27px 20px}.stats{gap:9px}.stat-card{padding:12px;gap:8px}.stat-icon{width:32px;height:32px;font-size:18px}.stat-card strong{font-size:18px}.content-grid{grid-template-columns:1fr}.right-column{grid-template-columns:1fr 1fr}}
 @media(max-width:620px){.shell{display:block}.sidebar{padding:10px 14px;border-right:0;border-bottom:1px solid #eee7e2}.brand{font-size:14px;padding:0 4px}.sidebar nav{display:flex;gap:3px;margin-top:9px;overflow:auto}.nav-link{font-size:11px;padding:8px 9px;white-space:nowrap;gap:4px}.nav-icon{font-size:15px;width:15px;height:15px}.sidebar-foot{display:none}.main{padding:21px 14px 36px}.heading-row{align-items:start;flex-wrap:wrap;gap:13px;margin-bottom:19px}h1{font-size:25px}.heading-row p{font-size:12px}.stats{grid-template-columns:1fr;gap:8px}.stat-card{min-height:64px;padding:10px 13px}.stat-card strong{font-size:19px}.stat-card small{display:none}.content-grid,.right-column{grid-template-columns:1fr}.table-wrap table{min-width:490px}.panel-heading h2{font-size:15px}.form-grid{grid-template-columns:1fr}.form-grid label.full{grid-column:auto}.detail-actions{flex-wrap:wrap}.detail-actions .danger{margin-left:0}}
 .main{margin:0 auto}
+.heading-actions, .receipt-library-actions, .receipt-library-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.receipt-library-body {
+  display: grid;
+  gap: 12px;
+}
+.receipt-library-list {
+  max-height: 150px;
+  overflow: auto;
+}
+.receipt-library-list .button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.receipt-library-list [aria-pressed='true'] {
+  border-color: currentColor;
+}
+.receipt-photo {
+  display: block;
+  width: 100%;
+  max-height: 340px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+#receipt-library-status:empty { display: none; }
+#receipt-form-photo { margin-bottom: 16px; }
+#receipt-form-photo summary { cursor: pointer; }
 @media(max-width:620px){.sidebar nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible}.nav-link{flex-direction:column;gap:2px;padding:6px 2px;font-size:10px;text-align:center}.nav-icon{width:18px;height:18px}}
 
