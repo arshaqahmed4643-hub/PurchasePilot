@@ -3,11 +3,39 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "PurchasePilot dashboard and manual receipt entry prototype",
+  "main": "desktop.mjs",
+  "description": "PurchasePilot purchase dashboard and receipt scanner",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node server.mjs",
     "dev": "node server.mjs",
-    "check": "node --check dist/app.js && node --check dist/model.js && node --check server.mjs"
+    "desktop": "electron .",
+    "package:win": "electron-builder --win portable --x64",
+    "check": "node --check dist/app.js && node --check dist/model.js && node --check dist/receipt-library.js && node --check dist/receipt-ocr.js && node --check server.mjs && node --check storage.mjs && node --check api.mjs && node --check desktop.mjs"
+  },
+  "build": {
+    "appId": "edu.uri.purchasepilot",
+    "productName": "PurchasePilot",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "*.mjs",
+      "package.json"
+    ],
+    "win": {
+      "signAndEditExecutable": false
+    }
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0"
   }
 }
-

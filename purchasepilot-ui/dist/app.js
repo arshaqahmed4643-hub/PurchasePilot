@@ -1,4 +1,5 @@
 import { STORAGE_KEY, CATEGORIES, today, daysUntil, money, dateLabel, centsFromInput, validatePurchase, isRecord } from './model.js';
+import { receiptImageUrl, setupReceiptLibrary } from './receipt-library.js';
 
 const $ = id => document.getElementById(id);
 const form = $('receipt-form');
@@ -6,30 +7,62 @@ const receiptDialog = $('receipt-dialog');
 const detailDialog = $('detail-dialog');
 let purchases = [];
 let editingId = null;
+let receiptImageId;
 let currentView = 'overview';
 let noticeTimer;
+let purchaseVersion;
+let saving = false;
 
-function load() {
+async function load() {
+  try {
+    const response = await fetch('/api/purchases');
+    if (!response.ok) throw new Error('Could not read purchases');
+    const data = await response.json();
+    const version = response.headers.get('ETag');
+    if (!Array.isArray(data) || !data.every(isRecord) || !version) throw new Error('Invalid saved data');
+    purchaseVersion = version;
+    purchases = data;
+  } catch {
+    purchaseVersion = undefined;
+    showNotice('Saved purchases could not be loaded. Reopen PurchasePilot to try again.', true, false);
+    return;
+  }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const data = JSON.parse(raw);
-    if (!Array.isArray(data)) throw new Error('Invalid saved data');
-    return data.filter(isRecord);
+    if (!raw) return;
+    const legacyPurchases = JSON.parse(raw);
+    if (!Array.isArray(legacyPurchases) || !legacyPurchases.every(isRecord)) throw new Error('Invalid browser purchases');
+    const savedIds = new Set(purchases.map(purchase => purchase.id));
+    const missing = legacyPurchases.filter(purchase => !savedIds.has(purchase.id));
+    if (missing.length && !await persist([...purchases, ...missing])) return;
+    localStorage.removeItem(STORAGE_KEY);
   } catch {
-    showNotice('Saved receipts could not be read. New entries will replace the unreadable data.', true, false);
-    return [];
+    showNotice('Earlier browser purchases could not be imported.', true, false);
   }
 }
 
-function persist(next) {
+async function persist(next) {
+  if (!purchaseVersion || saving) return false;
+  saving = true;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    const response = await fetch('/api/purchases', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'If-Match': purchaseVersion },
+      body: JSON.stringify(next),
+    });
+    if (response.status === 412) {
+      showNotice('Purchases changed in another window. Reopen PurchasePilot before saving again.', true, false);
+      return false;
+    }
+    if (!response.ok) throw new Error('Could not save purchases');
+    purchaseVersion = response.headers.get('ETag');
     purchases = next;
     return true;
   } catch {
-    showNotice('This browser could not save your receipt. Check available storage and try again.', true);
+    showNotice('PurchasePilot could not save your changes. Please try again.', true);
     return false;
+  } finally {
+    saving = false;
   }
 }
 
@@ -155,20 +188,33 @@ function setView(view) {
   renderTable();
 }
 
-function openForm(p = null) {
+function openForm(p = null, image = null, fields = null) {
   editingId = p?.id || null;
+  receiptImageId = p?.receiptImageId || image?.id;
   form.reset(); $('form-error').hidden = true;
-  form.elements.date.value = p?.date || today();
+  form.elements.date.value = p?.date || fields?.date || (image ? '' : today());
   form.elements.date.max = today();
   if (p) for (const field of ['store', 'item', 'category', 'payment', 'returnBy', 'warrantyEnd', 'notes']) form.elements.namedItem(field).value = p[field] || '';
-  form.elements.amount.value = p ? (p.cents / 100).toFixed(2) : '';
+  form.elements.amount.value = p ? (p.cents / 100).toFixed(2) : fields?.amount || '';
+  if (fields?.store) form.elements.store.value = fields.store;
+  $('receipt-form-guidance').textContent = image ? 'Review the suggested fields and fill in any missing details.' : 'Enter the details from your purchase.';
+  const photoDetails = $('receipt-form-photo');
+  const photo = $('receipt-form-photo-image');
+  photoDetails.hidden = !receiptImageId;
+  photoDetails.open = false;
+  if (receiptImageId) photo.src = receiptImageUrl(receiptImageId);
+  else photo.removeAttribute('src');
   $('dialog-title').textContent = p ? 'Edit Receipt' : 'Add Receipt';
   $('save-button').textContent = p ? 'Save Changes' : 'Save Receipt';
   receiptDialog.showModal();
   form.elements.store.focus();
 }
 
-function closeForm() { receiptDialog.close(); editingId = null; }
+function closeForm() {
+  if (saving) return;
+  receiptDialog.close();
+  editingId = null;
+}
 
 function formData() {
   const data = Object.fromEntries(new FormData(form).entries());
@@ -176,15 +222,22 @@ function formData() {
   return data;
 }
 
-function saveForm(event) {
+async function saveForm(event) {
   event.preventDefault();
+  if (saving) return;
   const data = formData();
   const error = validatePurchase(data);
   if (error) { $('form-error').textContent = error; $('form-error').hidden = false; const missing = [...form.querySelectorAll('[required]')].find(input => !input.value.trim()); if (missing) missing.focus(); return; }
-  const record = { id: editingId || (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`), store: data.store, item: data.item, date: data.date, cents: centsFromInput(data.amount), category: data.category, payment: data.payment, returnBy: data.returnBy, warrantyEnd: data.warrantyEnd, notes: data.notes, returned: false };
+  const record = { id: editingId || (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`), store: data.store, item: data.item, date: data.date, cents: centsFromInput(data.amount), category: data.category, payment: data.payment, returnBy: data.returnBy, warrantyEnd: data.warrantyEnd, notes: data.notes, returned: false, ...(receiptImageId && { receiptImageId }) };
   const next = editingId ? purchases.map(p => p.id === editingId ? record : p) : [record, ...purchases];
-  if (!persist(next)) { $('form-error').textContent = 'Could not save this receipt. Please try again.'; $('form-error').hidden = false; return; }
   const wasEditing = !!editingId;
+  if (!await persist(next)) {
+    const notice = $('notice');
+    $('form-error').textContent = !notice.hidden && notice.classList.contains('error') ?
+      notice.textContent : 'Could not save this receipt. Please try again.';
+    $('form-error').hidden = false;
+    return;
+  }
   closeForm(); detailDialog.close(); render();
   showNotice(wasEditing ? 'Receipt updated successfully.' : 'Receipt added successfully.');
 }
@@ -203,6 +256,12 @@ function openDetail(id) {
   const fields = make('div', 'detail-grid');
   fields.append(detailField('Total', money(p.cents)), detailField('Purchase date', dateLabel(p.date, true)), detailField('Category', p.category), detailField('Payment method', p.payment), detailField('Return deadline', p.returnBy ? dateLabel(p.returnBy, true) : ''), detailField('Warranty expiration', p.warrantyEnd ? dateLabel(p.warrantyEnd, true) : ''), detailField('Notes', p.notes, true));
   body.append(title, make('p', 'detail-store', p.store), fields);
+  if (p.receiptImageId) {
+    const photo = make('img', 'receipt-photo');
+    photo.src = receiptImageUrl(p.receiptImageId);
+    photo.alt = 'Original receipt photo';
+    body.append(photo);
+  }
   const actions = make('div', 'detail-actions');
   const close = make('button', 'button secondary', 'Close'); close.type = 'button'; close.addEventListener('click', () => detailDialog.close());
   const edit = make('button', 'button primary', 'Edit'); edit.type = 'button'; edit.addEventListener('click', () => { detailDialog.close(); openForm(p); });
@@ -219,8 +278,8 @@ function deletePurchase(p) {
   const cancel = make('button', 'button secondary', 'Keep Receipt'); cancel.type = 'button';
   cancel.addEventListener('click', () => { detailDialog.close(); openDetail(p.id); });
   const confirmDelete = make('button', 'button danger', 'Delete Receipt'); confirmDelete.type = 'button';
-  confirmDelete.addEventListener('click', () => {
-    if (!persist(purchases.filter(item => item.id !== p.id))) return;
+  confirmDelete.addEventListener('click', async () => {
+    if (!await persist(purchases.filter(item => item.id !== p.id))) return;
     detailDialog.close(); render(); showNotice('Receipt deleted. Dashboard totals updated.');
   });
   actions.append(cancel, confirmDelete); host.append(body, actions);
@@ -234,6 +293,11 @@ function exportData() {
 }
 
 document.querySelectorAll('[data-close-form]').forEach(button => button.addEventListener('click', closeForm));
+setupReceiptLibrary({
+  openPurchase: openDetail,
+  linkedPurchase: imageId => purchases.find(purchase => purchase.receiptImageId === imageId),
+  useReceipt: (image, fields) => openForm(null, image, fields),
+});
 $('add-receipt').addEventListener('click', () => openForm());
 $('empty-add').addEventListener('click', () => openForm());
 $('receipt-form').addEventListener('submit', saveForm);
@@ -243,5 +307,7 @@ $('category-filter').addEventListener('change', renderTable);
 document.addEventListener('click', event => { const id = event.target.closest('[data-open]')?.dataset.open; if (id) openDetail(id); });
 window.addEventListener('hashchange', () => setView(location.hash.slice(1)));
 receiptDialog.addEventListener('close', () => { editingId = null; });
-purchases = load(); render(); setView(location.hash.slice(1));
+receiptDialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+await load();
+render(); setView(location.hash.slice(1));
 
