@@ -12,7 +12,7 @@ async function readResponse(response, errorMessage) {
   return response.json();
 }
 
-export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt }) {
+export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, enterManually }) {
   const get = id => document.getElementById(id);
   const dialog = get('receipt-library');
   const list = get('receipt-library-list');
@@ -136,17 +136,25 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt }
     finally { if (session === opening) setBusy(false); }
   }
 
-  get('open-receipt-library').addEventListener('click', async () => {
+  async function openLibrary(adding = false) {
     opening += 1;
     const session = opening;
     select(null);
     list.replaceChildren();
+    get('receipt-library-title').textContent = adding ? 'Add Receipt' : 'Receipt Library';
     dialog.showModal();
     setBusy(true);
     updateStatus('');
     try { await refresh(session); }
     catch (error) { if (session === opening) updateStatus(error.message); }
     finally { if (session === opening) setBusy(false); }
+  }
+  get('open-receipt-library').addEventListener('click', () => openLibrary());
+  get('add-receipt').addEventListener('click', () => openLibrary(true));
+  get('empty-add').addEventListener('click', () => openLibrary(true));
+  get('enter-receipt-without-photo').addEventListener('click', () => {
+    dialog.close();
+    enterManually();
   });
   get('close-receipt-library').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => { if (!dialog.open) stopCamera(); });

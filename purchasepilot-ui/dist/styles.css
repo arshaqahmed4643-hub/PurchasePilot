@@ -35,7 +35,11 @@
 #receipt-form-photo summary { cursor: pointer; }
 @media(max-width:620px){.sidebar nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible}.nav-link{flex-direction:column;gap:2px;padding:6px 2px;font-size:10px;text-align:center}.nav-icon{width:18px;height:18px}}
 
-.content-grid.tracking-view { grid-template-columns: minmax(0, 1fr); }
+.content-grid.purchase-list-view { grid-template-columns: minmax(0, 1fr); }
+.panel-heading + .filters { border-top: 0; }
+#receipt-form-options { margin-top: 18px; }
+#receipt-form-options summary { cursor: pointer; font-size: 13px; font-weight: 650; }
+#receipt-form-options .form-grid { margin-top: 12px; }
 .return-timing { display: block; color: #6c7884; margin-top: 3px; }
 .empty-state a { text-decoration: none; }
 .warranty-actions { width: 1%; white-space: nowrap; }
