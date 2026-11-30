@@ -7,7 +7,8 @@ let mainWindow;
 
 async function openWindow() {
   if (!server) {
-    server = await startServer({ port: 0, dataDir: join(app.getPath('userData'), 'storage') });
+    const dataDir = process.env.PURCHASEPILOT_DATA_DIR || join(app.getPath('userData'), 'storage');
+    server = await startServer({ port: 0, dataDir });
   }
   const origin = `http://127.0.0.1:${server.address().port}`;
   const uiSession = session.defaultSession;
@@ -29,7 +30,7 @@ async function openWindow() {
     minHeight: 600,
     autoHideMenuBar: true,
     title: 'PurchasePilot',
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, plugins: true },
   });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {

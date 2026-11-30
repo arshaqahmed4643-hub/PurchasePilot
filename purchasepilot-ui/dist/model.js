@@ -1,5 +1,6 @@
 export const STORAGE_KEY = 'purchasepilot.receipts.v1';
 export const CATEGORIES = ['Electronics', 'Clothing', 'Home', 'Groceries', 'Health', 'Other'];
+export const POLICY_DOCUMENT_LIMIT = 20 * 1024 * 1024;
 
 export function today() {
   const d = new Date();
@@ -47,7 +48,11 @@ export function validatePurchase(data) {
 }
 
 export function isRecord(p) {
-  return p && typeof p.id === 'string' && typeof p.item === 'string' && typeof p.store === 'string' && Number.isSafeInteger(p.cents) && p.cents > 0 && validDate(p.date) && CATEGORIES.includes(p.category) && (!p.returnBy || validDate(p.returnBy)) && (!p.warrantyEnd || validDate(p.warrantyEnd)) && typeof p.notes === 'string' && typeof p.payment === 'string' && typeof p.returned === 'boolean';
+  return p && typeof p.id === 'string' && typeof p.item === 'string' && typeof p.store === 'string' && Number.isSafeInteger(p.cents) && p.cents > 0 && validDate(p.date) && CATEGORIES.includes(p.category) && (!p.returnBy || validDate(p.returnBy)) && (!p.warrantyEnd || validDate(p.warrantyEnd)) && typeof p.notes === 'string' && typeof p.payment === 'string' && typeof p.returned === 'boolean' &&
+    (p.refundStatus === undefined || (p.returned && ['pending', 'received'].includes(p.refundStatus))) &&
+    (p.policyDocumentIds === undefined || (Array.isArray(p.policyDocumentIds) &&
+      p.policyDocumentIds.every(id => typeof id === 'string' && id.length > 0) &&
+      new Set(p.policyDocumentIds).size === p.policyDocumentIds.length));
 }
 
 

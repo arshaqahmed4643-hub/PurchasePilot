@@ -1,10 +1,12 @@
 import { STORAGE_KEY, CATEGORIES, today, daysUntil, money, dateLabel, centsFromInput, validatePurchase, isRecord } from './model.js';
 import { receiptImageUrl, setupReceiptLibrary } from './receipt-library.js';
+import { setupPolicyDocuments } from './policy-documents.js';
 
 const $ = id => document.getElementById(id);
 const form = $('receipt-form');
 const receiptDialog = $('receipt-dialog');
 const detailDialog = $('detail-dialog');
+const policies = setupPolicyDocuments(make);
 let purchases = [];
 let editingId = null;
 let receiptImageId;
@@ -12,6 +14,11 @@ let currentView = 'overview';
 let noticeTimer;
 let purchaseVersion;
 let saving = false;
+const returnStatuses = {
+  open: 'Not returned',
+  pending: 'Returned · Refund pending',
+  received: 'Returned · Refund received',
+};
 
 async function load() {
   try {
@@ -79,6 +86,18 @@ function countLabel(count) { return `${count} ${count === 1 ? 'item' : 'items'}`
 function purchaseSort(a, b) { return b.date.localeCompare(a.date) || b.id.localeCompare(a.id); }
 function iconFor(category) { return ({ Electronics: '▣', Clothing: '◈', Home: '⌂', Groceries: '♧', Health: '✚', Other: '▤' })[category] || '▤'; }
 
+function returnStatus(p) {
+  return p.returned ? p.refundStatus || 'pending' : 'open';
+}
+
+function deadlineTiming(deadline) {
+  const days = daysUntil(deadline);
+  const count = Math.abs(days);
+  const duration = `${count} ${count === 1 ? 'day' : 'days'}`;
+  if (days < 0) return `${duration} overdue`;
+  return days === 0 ? 'Due today' : `${duration} left`;
+}
+
 function make(tag, className, text) {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -91,32 +110,54 @@ function renderStats() {
   const thisMonth = purchases.filter(p => p.date.startsWith(month));
   $('month-spend').textContent = money(thisMonth.reduce((sum, p) => sum + p.cents, 0));
   $('month-count').textContent = `${thisMonth.length} ${thisMonth.length === 1 ? 'purchase' : 'purchases'}`;
-  $('returns-count').textContent = countLabel(purchases.filter(p => p.returnBy && daysUntil(p.returnBy) >= 0 && daysUntil(p.returnBy) <= 7).length);
+  $('returns-count').textContent = countLabel(purchases.filter(p => !p.returned && p.returnBy && daysUntil(p.returnBy) >= 0 && daysUntil(p.returnBy) <= 7).length);
   $('warranties-count').textContent = countLabel(purchases.filter(p => p.warrantyEnd && daysUntil(p.warrantyEnd) >= 0).length);
 }
 
-function visiblePurchases() {
-  let result = [...purchases].sort(purchaseSort);
-  if (currentView === 'returns') result = result.filter(p => p.returnBy && daysUntil(p.returnBy) >= 0);
-  if (currentView === 'warranties') result = result.filter(p => p.warrantyEnd && daysUntil(p.warrantyEnd) >= 0);
-  const query = $('purchase-search').value.trim().toLowerCase();
-  const category = $('category-filter').value;
-  if (query) result = result.filter(p => `${p.item} ${p.store}`.toLowerCase().includes(query));
-  if (category) result = result.filter(p => p.category === category);
-  if (currentView === 'overview') result = result.slice(0, 5);
-  return result;
+function eligiblePurchases() {
+  if (currentView === 'returns') {
+    return purchases.filter(p => p.returnBy || p.returned).sort((a, b) =>
+      Number(a.returned) - Number(b.returned) ||
+      (a.returnBy || '9999-12-31').localeCompare(b.returnBy || '9999-12-31') ||
+      purchaseSort(a, b));
+  }
+  if (currentView === 'warranties') {
+    const currentDay = today();
+    return purchases.filter(p => p.warrantyEnd).sort((a, b) => {
+      const aExpired = a.warrantyEnd < currentDay;
+      const bExpired = b.warrantyEnd < currentDay;
+      if (aExpired !== bExpired) return Number(aExpired) - Number(bExpired);
+      const byExpiration = a.warrantyEnd.localeCompare(b.warrantyEnd);
+      return (aExpired ? -byExpiration : byExpiration) || purchaseSort(a, b);
+    });
+  }
+  return [...purchases].sort(purchaseSort);
 }
 
 function renderTable() {
   const rows = $('purchase-rows');
   rows.replaceChildren();
-  const visible = visiblePurchases();
-  const eligible = currentView === 'returns' ? purchases.filter(p => p.returnBy && daysUntil(p.returnBy) >= 0).length : currentView === 'warranties' ? purchases.filter(p => p.warrantyEnd && daysUntil(p.warrantyEnd) >= 0).length : purchases.length;
-  $('purchase-total').textContent = eligible ? `${eligible} ${eligible === 1 ? 'purchase' : 'purchases'}` : '';
+  const isReturns = currentView === 'returns';
+  const isWarranties = currentView === 'warranties';
+  const isTrackingView = isReturns || isWarranties;
+  const eligible = eligiblePurchases();
+  const query = $('purchase-search').value.trim().toLowerCase();
+  const category = $('category-filter').value;
+  const visible = currentView === 'overview' ? eligible.slice(0, 5) : eligible.filter(p =>
+    (!query || `${p.item} ${p.store}`.toLowerCase().includes(query)) &&
+    (!category || p.category === category));
+  $('purchase-total').textContent = eligible.length ? `${eligible.length} ${eligible.length === 1 ? 'purchase' : 'purchases'}` : '';
   $('table-wrap').hidden = visible.length === 0;
-  $('empty-purchases').hidden = purchases.length !== 0;
-  $('no-matches').hidden = purchases.length === 0 || visible.length !== 0;
-  $('purchase-filters').hidden = purchases.length === 0 || currentView === 'overview';
+  $('empty-purchases').hidden = isTrackingView || purchases.length !== 0;
+  $('empty-returns').hidden = !isReturns || eligible.length !== 0;
+  $('empty-warranties').hidden = !isWarranties || eligible.length !== 0;
+  const hasRecords = (isTrackingView ? eligible.length : purchases.length) > 0;
+  $('no-matches').hidden = !hasRecords || visible.length !== 0;
+  $('purchase-filters').hidden = currentView === 'overview' || !hasRecords;
+  $('purchase-date-heading').textContent = isReturns ? 'Return deadline' : isWarranties ? 'Warranty expiration' : 'Purchased';
+  const statusHeading = $('purchase-status-heading');
+  statusHeading.hidden = !isTrackingView;
+  statusHeading.textContent = isReturns ? 'Return status' : 'Warranty status';
   for (const p of visible) {
     const tr = document.createElement('tr');
     const itemCell = document.createElement('td');
@@ -125,14 +166,31 @@ function renderTable() {
     item.append(make('span', 'item-icon', iconFor(p.category)), make('span', '', p.item));
     itemCell.append(item);
     const store = make('td', '', p.store);
-    const date = make('td', '', dateLabel(p.date, true));
+    const date = make('td', '', dateLabel(isReturns ? p.returnBy : isWarranties ? p.warrantyEnd : p.date, true));
+    if (isReturns && p.returnBy && !p.returned) {
+      date.append(make('small', 'return-timing', deadlineTiming(p.returnBy)));
+    }
     const amount = make('td', 'amount', money(p.cents));
-    const actionCell = make('td', 'row-action');
-    const action = make('button', 'link-button', 'View');
+    const actionCell = make('td', isWarranties ? 'row-action warranty-actions' : 'row-action');
+    const action = make('button', 'link-button', isReturns ? 'Manage' : 'View');
     action.type = 'button'; action.dataset.open = p.id;
-    action.setAttribute('aria-label', `View ${p.item}`);
+    action.setAttribute('aria-label', `${action.textContent} ${p.item}`);
     actionCell.append(action);
+    if (isWarranties && p.receiptImageId) {
+      const receipt = make('button', 'link-button', 'View receipt');
+      receipt.type = 'button';
+      receipt.dataset.open = p.id;
+      receipt.dataset.showReceipt = '';
+      receipt.setAttribute('aria-label', `View receipt photo for ${p.item}`);
+      actionCell.append(receipt);
+    }
     tr.append(itemCell, store, date, amount, actionCell);
+    if (isReturns) tr.insertBefore(make('td', '', returnStatuses[returnStatus(p)]), actionCell);
+    if (isWarranties) {
+      const days = daysUntil(p.warrantyEnd);
+      const status = days < 0 ? 'Expired' : days === 0 ? 'Expires today' : 'Active';
+      tr.insertBefore(make('td', '', status), actionCell);
+    }
     rows.append(tr);
   }
 }
@@ -158,7 +216,7 @@ function renderCategories() {
 function renderReminders() {
   for (const [hostId, field, empty] of [['return-list', 'returnBy', 'No upcoming return deadlines.'], ['warranty-list', 'warrantyEnd', 'No active warranty dates saved.']]) {
     const host = $(hostId); host.replaceChildren();
-    const matches = purchases.filter(p => p[field] && daysUntil(p[field]) >= 0).sort((a, b) => a[field].localeCompare(b[field])).slice(0, 4);
+    const matches = purchases.filter(p => p[field] && daysUntil(p[field]) >= 0 && (field !== 'returnBy' || !p.returned)).sort((a, b) => a[field].localeCompare(b[field])).slice(0, 4);
     if (!matches.length) { host.append(make('p', 'muted-text', empty)); continue; }
     for (const p of matches) {
       const button = make('button', 'reminder'); button.type = 'button'; button.dataset.open = p.id;
@@ -176,14 +234,21 @@ function renderReminders() {
 function render() { renderStats(); renderTable(); renderCategories(); renderReminders(); }
 
 function setView(view) {
-  if (!['overview', 'purchases', 'returns', 'warranties', 'settings'].includes(view)) view = 'overview';
+  if (!['overview', 'purchases', 'returns', 'warranties', 'policies', 'settings'].includes(view)) view = 'overview';
   currentView = view;
-  const titles = { overview: ['Your purchases, organized.', 'Keep receipts, deadlines, and warranties in one place.'], purchases: ['Your purchases', 'Browse and manage your saved receipts.'], returns: ['Returns', 'Keep track of your upcoming return deadlines.'], warranties: ['Warranties', 'See the warranties you have saved.'], settings: ['Settings', 'How your receipt data is stored.'] };
+  const isTrackingView = view === 'returns' || view === 'warranties';
+  const titles = { overview: ['Your purchases, organized.', 'Keep receipts, deadlines, and warranties in one place.'], purchases: ['Your purchases', 'Browse and manage your saved receipts.'], returns: ['Returns', 'Track return deadlines and refunds.'], warranties: ['Warranties', 'Check expiration dates and find your original receipts.'], policies: ['Policy Documents', 'Save return policies, warranties, and card benefit guides as PDFs.'], settings: ['Settings', 'How your receipt data is stored.'] };
   $('page-title').textContent = titles[view][0]; $('page-subtitle').textContent = titles[view][1];
-  $('purchases-title').textContent = view === 'returns' ? 'Purchases with return dates' : view === 'warranties' ? 'Purchases under warranty' : view === 'purchases' ? 'All purchases' : 'Recent purchases';
+  $('purchases-title').textContent = view === 'returns' ? 'Tracked returns' : view === 'warranties' ? 'Tracked warranties' : view === 'purchases' ? 'All purchases' : 'Recent purchases';
   $('settings-panel').hidden = view !== 'settings';
-  document.querySelector('.stats').hidden = view === 'settings';
-  document.querySelector('.content-grid').hidden = view === 'settings';
+  $('policy-panel').hidden = view !== 'policies';
+  const hidePurchases = view === 'settings' || view === 'policies';
+  document.querySelector('.heading-actions').hidden = view === 'policies';
+  document.querySelector('.stats').hidden = hidePurchases || isTrackingView;
+  document.querySelector('.content-grid').hidden = hidePurchases;
+  document.querySelector('.content-grid').classList.toggle('tracking-view', isTrackingView);
+  document.querySelector('.category-panel').hidden = isTrackingView;
+  document.querySelector('.right-column').hidden = isTrackingView;
   for (const link of document.querySelectorAll('[data-view]')) { const active = link.dataset.view === view; link.classList.toggle('active', active); if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current'); }
   renderTable();
 }
@@ -192,6 +257,7 @@ function openForm(p = null, image = null, fields = null) {
   editingId = p?.id || null;
   receiptImageId = p?.receiptImageId || image?.id;
   form.reset(); $('form-error').hidden = true;
+  policies.renderEditor(p);
   form.elements.date.value = p?.date || fields?.date || (image ? '' : today());
   form.elements.date.max = today();
   if (p) for (const field of ['store', 'item', 'category', 'payment', 'returnBy', 'warrantyEnd', 'notes']) form.elements.namedItem(field).value = p[field] || '';
@@ -228,7 +294,11 @@ async function saveForm(event) {
   const data = formData();
   const error = validatePurchase(data);
   if (error) { $('form-error').textContent = error; $('form-error').hidden = false; const missing = [...form.querySelectorAll('[required]')].find(input => !input.value.trim()); if (missing) missing.focus(); return; }
-  const record = { id: editingId || (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`), store: data.store, item: data.item, date: data.date, cents: centsFromInput(data.amount), category: data.category, payment: data.payment, returnBy: data.returnBy, warrantyEnd: data.warrantyEnd, notes: data.notes, returned: false, ...(receiptImageId && { receiptImageId }) };
+  const previous = purchases.find(p => p.id === editingId);
+  const record = { ...previous, id: editingId || (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`), store: data.store, item: data.item, date: data.date, cents: centsFromInput(data.amount), category: data.category, payment: data.payment, returnBy: data.returnBy, warrantyEnd: data.warrantyEnd, notes: data.notes, returned: previous?.returned || false, ...(receiptImageId && { receiptImageId }) };
+  const policyDocumentIds = policies.selectedIds(previous?.policyDocumentIds);
+  if (policyDocumentIds.length) record.policyDocumentIds = policyDocumentIds;
+  else delete record.policyDocumentIds;
   const next = editingId ? purchases.map(p => p.id === editingId ? record : p) : [record, ...purchases];
   const wasEditing = !!editingId;
   if (!await persist(next)) {
@@ -248,25 +318,82 @@ function detailField(label, value, full = false) {
   return field;
 }
 
-function openDetail(id) {
+function returnStatusForm(p) {
+  const form = make('form', 'return-status-form');
+  const controls = make('div', 'return-status-controls form-grid');
+  const label = make('label', '', 'Return and refund status');
+  const select = make('select');
+  for (const [value, text] of Object.entries(returnStatuses)) {
+    const option = make('option', '', text);
+    option.value = value;
+    select.append(option);
+  }
+  let savedStatus = returnStatus(p);
+  select.value = savedStatus;
+  const save = make('button', 'button secondary', 'Save Status');
+  save.type = 'submit';
+  save.disabled = true;
+  const feedback = make('p', 'return-feedback');
+  feedback.setAttribute('role', 'status');
+  select.addEventListener('change', () => {
+    save.disabled = select.value === savedStatus;
+    feedback.textContent = '';
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (saving || select.value === savedStatus) return;
+    const status = select.value;
+    const next = purchases.map(item => {
+      if (item.id !== p.id) return item;
+      const updated = { ...item, returned: status !== 'open' };
+      if (updated.returned) updated.refundStatus = status;
+      else delete updated.refundStatus;
+      return updated;
+    });
+    select.disabled = save.disabled = true;
+    feedback.textContent = 'Saving status…';
+    if (await persist(next)) {
+      savedStatus = status;
+      render();
+      feedback.textContent = 'Status saved.';
+    } else {
+      const notice = $('notice');
+      feedback.textContent = notice.classList.contains('error') && !notice.hidden ?
+        notice.textContent : 'Could not save the return status. Please try again.';
+    }
+    select.disabled = false;
+    save.disabled = select.value === savedStatus;
+  });
+  label.append(select);
+  controls.append(label, save);
+  form.append(controls, feedback);
+  return form;
+}
+
+function openDetail(id, showReceipt = false) {
   const p = purchases.find(item => item.id === id); if (!p) return;
   const host = $('detail-content'); host.replaceChildren();
   const body = make('div', 'detail-body');
   const title = make('h2', '', p.item); title.id = 'detail-title';
   const fields = make('div', 'detail-grid');
   fields.append(detailField('Total', money(p.cents)), detailField('Purchase date', dateLabel(p.date, true)), detailField('Category', p.category), detailField('Payment method', p.payment), detailField('Return deadline', p.returnBy ? dateLabel(p.returnBy, true) : ''), detailField('Warranty expiration', p.warrantyEnd ? dateLabel(p.warrantyEnd, true) : ''), detailField('Notes', p.notes, true));
-  body.append(title, make('p', 'detail-store', p.store), fields);
+  body.append(title, make('p', 'detail-store', p.store), fields, returnStatusForm(p));
+  const linkedPolicies = policies.linkedDocuments(p);
+  if (linkedPolicies) body.append(linkedPolicies);
+  let photo;
   if (p.receiptImageId) {
-    const photo = make('img', 'receipt-photo');
+    photo = make('img', 'receipt-photo');
     photo.src = receiptImageUrl(p.receiptImageId);
     photo.alt = 'Original receipt photo';
+    photo.tabIndex = -1;
     body.append(photo);
   }
   const actions = make('div', 'detail-actions');
   const close = make('button', 'button secondary', 'Close'); close.type = 'button'; close.addEventListener('click', () => detailDialog.close());
-  const edit = make('button', 'button primary', 'Edit'); edit.type = 'button'; edit.addEventListener('click', () => { detailDialog.close(); openForm(p); });
-  const remove = make('button', 'button danger', 'Delete'); remove.type = 'button'; remove.addEventListener('click', () => deletePurchase(p));
+  const edit = make('button', 'button primary', 'Edit'); edit.type = 'button'; edit.addEventListener('click', () => { if (!saving) { detailDialog.close(); openForm(p); } });
+  const remove = make('button', 'button danger', 'Delete'); remove.type = 'button'; remove.addEventListener('click', () => { if (!saving) deletePurchase(p); });
   actions.append(close, edit, remove); host.append(body, actions); detailDialog.showModal();
+  if (showReceipt) photo?.focus();
 }
 
 function deletePurchase(p) {
@@ -304,10 +431,16 @@ $('receipt-form').addEventListener('submit', saveForm);
 $('export-data').addEventListener('click', exportData);
 $('purchase-search').addEventListener('input', renderTable);
 $('category-filter').addEventListener('change', renderTable);
-document.addEventListener('click', event => { const id = event.target.closest('[data-open]')?.dataset.open; if (id) openDetail(id); });
-window.addEventListener('hashchange', () => setView(location.hash.slice(1)));
+document.addEventListener('click', event => {
+  const button = event.target.closest('[data-open]');
+  if (button) openDetail(button.dataset.open, button.hasAttribute('data-show-receipt'));
+});
+window.addEventListener('hashchange', () => {
+  setView(location.hash.slice(1));
+  if (currentView === 'policies') void policies.refresh();
+});
 receiptDialog.addEventListener('close', () => { editingId = null; });
 receiptDialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
-await load();
+await Promise.all([load(), policies.refresh()]);
 render(); setView(location.hash.slice(1));
 

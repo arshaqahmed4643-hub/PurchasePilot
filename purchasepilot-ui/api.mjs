@@ -1,4 +1,4 @@
-import { isRecord } from './dist/model.js';
+import { isRecord, POLICY_DOCUMENT_LIMIT } from './dist/model.js';
 
 const imageLimit = 12 * 1024 * 1024;
 const recordLimit = 8 * 1024 * 1024;
@@ -62,6 +62,12 @@ async function purchases(req, res, storage) {
       new Set(records.map(record => record.id)).size !== records.length) {
     throw new ApiError(400, 'Invalid purchase records.');
   }
+  if (records.some(record => record.policyDocumentIds?.length)) {
+    const documentIds = new Set(storage.listPolicyDocuments().map(document => document.id));
+    if (records.some(record => record.policyDocumentIds?.some(id => !documentIds.has(id)))) {
+      throw new ApiError(400, 'A linked policy document could not be found.');
+    }
+  }
   const result = storage.savePurchases(JSON.stringify(records), req.headers['if-match']);
   if (result.conflict) {
     json(res, 412, { error: 'Purchases have changed. Reload and retry.' }, { ETag: result.etag });
@@ -99,6 +105,34 @@ async function receipts(req, res, storage) {
   json(res, 201, storage.addImage(name, type, image));
 }
 
+async function policyDocuments(req, res, storage) {
+  if (req.method === 'GET') {
+    json(res, 200, storage.listPolicyDocuments());
+    return;
+  }
+  if (req.method !== 'POST') {
+    json(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET, POST' });
+    return;
+  }
+  if (req.headers['content-type'] !== 'application/pdf') {
+    throw new ApiError(415, 'Choose a PDF document.');
+  }
+  let name;
+  try {
+    name = decodeURIComponent(req.headers['x-policy-name'] || '').trim();
+  } catch {
+    throw new ApiError(400, 'Invalid policy filename.');
+  }
+  if (!name || name.length > 255 || /[\u0000-\u001f\u007f/\\]/u.test(name)) {
+    throw new ApiError(400, 'Invalid policy filename.');
+  }
+  const document = await bodyBytes(req, POLICY_DOCUMENT_LIMIT);
+  if (!document.subarray(0, 5).equals(Buffer.from('%PDF-'))) {
+    throw new ApiError(400, 'This file does not have a PDF header.');
+  }
+  json(res, 201, storage.addPolicyDocument(name, document));
+}
+
 export async function handleApi(req, res, storage, path) {
   try {
     if (path === '/api/purchases') {
@@ -108,6 +142,26 @@ export async function handleApi(req, res, storage, path) {
     if (path === '/api/receipts') {
       await receipts(req, res, storage);
       return;
+    }
+    if (path === '/api/policy-documents') {
+      await policyDocuments(req, res, storage);
+      return;
+    }
+    const policyMatch = /^\/api\/policy-documents\/([\da-f-]{36})\/pdf$/u.exec(path);
+    if (policyMatch) {
+      if (req.method !== 'GET') {
+        json(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' });
+        return;
+      }
+      const document = storage.getPolicyDocument(policyMatch[1]);
+      if (document) {
+        res.writeHead(200, {
+          'Content-Type': 'application/pdf',
+          'Content-Length': document.content.length,
+          'X-Frame-Options': 'SAMEORIGIN',
+        }).end(document.content);
+        return;
+      }
     }
     const match = /^\/api\/receipts\/([\da-f-]{36})\/image$/u.exec(path);
     if (match) {
