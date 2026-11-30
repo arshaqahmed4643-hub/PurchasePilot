@@ -13,7 +13,7 @@
     "dev": "node server.mjs",
     "desktop": "electron .",
     "package:win": "electron-builder --win portable --x64",
-    "check": "node --check dist/app.js && node --check dist/model.js && node --check dist/receipt-library.js && node --check dist/receipt-ocr.js && node --check server.mjs && node --check storage.mjs && node --check api.mjs && node --check desktop.mjs"
+    "check": "node --check dist/app.js && node --check dist/model.js && node --check dist/receipt-library.js && node --check dist/receipt-ocr.js && node --check dist/policy-documents.js && node --check server.mjs && node --check storage.mjs && node --check api.mjs && node --check desktop.mjs"
   },
   "build": {
     "appId": "edu.uri.purchasepilot",

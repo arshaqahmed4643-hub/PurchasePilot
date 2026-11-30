@@ -21,12 +21,20 @@ export function openStorage(directory) {
       createdAt TEXT NOT NULL,
       content BLOB NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS policy_documents (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      content BLOB NOT NULL
+    );
   `);
   const readPurchases = db.prepare('SELECT records, revision FROM purchase_state WHERE id = 1');
   const writePurchases = db.prepare('UPDATE purchase_state SET records = ?, revision = revision + 1 WHERE id = 1');
   const allImages = db.prepare('SELECT id, name, type, createdAt FROM receipt_images ORDER BY createdAt DESC, rowid DESC');
   const insertImage = db.prepare('INSERT INTO receipt_images VALUES (?, ?, ?, ?, ?)');
   const getImage = db.prepare('SELECT type, content FROM receipt_images WHERE id = ?');
+  const allPolicies = db.prepare('SELECT id, name FROM policy_documents ORDER BY rowid DESC');
+  const insertPolicy = db.prepare('INSERT INTO policy_documents (id, name, content) VALUES (?, ?, ?)');
+  const getPolicy = db.prepare('SELECT name, content FROM policy_documents WHERE id = ?');
 
   const etag = revision => `"${revision}"`;
   return {
@@ -62,6 +70,17 @@ export function openStorage(directory) {
     },
     getImage(id) {
       return getImage.get(id);
+    },
+    listPolicyDocuments() {
+      return allPolicies.all();
+    },
+    addPolicyDocument(name, content) {
+      const id = randomUUID();
+      insertPolicy.run(id, name, content);
+      return { id, name };
+    },
+    getPolicyDocument(id) {
+      return getPolicy.get(id);
     },
     close() {
       db.close();
