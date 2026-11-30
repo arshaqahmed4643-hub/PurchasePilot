@@ -139,6 +139,7 @@ function renderTable() {
   rows.replaceChildren();
   const isReturns = currentView === 'returns';
   const isWarranties = currentView === 'warranties';
+  const isPurchases = currentView === 'purchases';
   const isTrackingView = isReturns || isWarranties;
   const eligible = eligiblePurchases();
   const query = $('purchase-search').value.trim().toLowerCase();
@@ -146,7 +147,9 @@ function renderTable() {
   const visible = currentView === 'overview' ? eligible.slice(0, 5) : eligible.filter(p =>
     (!query || `${p.item} ${p.store}`.toLowerCase().includes(query)) &&
     (!category || p.category === category));
-  $('purchase-total').textContent = eligible.length ? `${eligible.length} ${eligible.length === 1 ? 'purchase' : 'purchases'}` : '';
+  const totalLabel = eligible.length === 1 ? 'purchase' : 'purchases';
+  const count = isPurchases && visible.length !== eligible.length ? `${visible.length} of ${eligible.length}` : eligible.length;
+  $('purchase-total').textContent = eligible.length ? `${count} ${totalLabel}` : '';
   $('table-wrap').hidden = visible.length === 0;
   $('empty-purchases').hidden = isTrackingView || purchases.length !== 0;
   $('empty-returns').hidden = !isReturns || eligible.length !== 0;
@@ -155,6 +158,7 @@ function renderTable() {
   $('no-matches').hidden = !hasRecords || visible.length !== 0;
   $('purchase-filters').hidden = currentView === 'overview' || !hasRecords;
   $('purchase-date-heading').textContent = isReturns ? 'Return deadline' : isWarranties ? 'Warranty expiration' : 'Purchased';
+  $('purchase-category-heading').hidden = !isPurchases;
   const statusHeading = $('purchase-status-heading');
   statusHeading.hidden = !isTrackingView;
   statusHeading.textContent = isReturns ? 'Return status' : 'Warranty status';
@@ -185,6 +189,7 @@ function renderTable() {
       actionCell.append(receipt);
     }
     tr.append(itemCell, store, date, amount, actionCell);
+    if (isPurchases) tr.insertBefore(make('td', '', p.category), date);
     if (isReturns) tr.insertBefore(make('td', '', returnStatuses[returnStatus(p)]), actionCell);
     if (isWarranties) {
       const days = daysUntil(p.warrantyEnd);
@@ -236,19 +241,22 @@ function render() { renderStats(); renderTable(); renderCategories(); renderRemi
 function setView(view) {
   if (!['overview', 'purchases', 'returns', 'warranties', 'policies', 'settings'].includes(view)) view = 'overview';
   currentView = view;
-  const isTrackingView = view === 'returns' || view === 'warranties';
-  const titles = { overview: ['Your purchases, organized.', 'Keep receipts, deadlines, and warranties in one place.'], purchases: ['Your purchases', 'Browse and manage your saved receipts.'], returns: ['Returns', 'Track return deadlines and refunds.'], warranties: ['Warranties', 'Check expiration dates and find your original receipts.'], policies: ['Policy Documents', 'Save return policies, warranties, and card benefit guides as PDFs.'], settings: ['Settings', 'How your receipt data is stored.'] };
+  const isPurchaseList = ['purchases', 'returns', 'warranties'].includes(view);
+  const titles = { overview: ['Your purchases, organized.', 'Keep receipts, deadlines, and warranties in one place.'], purchases: ['Purchases', 'Find purchases and manage their receipts.'], returns: ['Returns', 'Track return deadlines and refunds.'], warranties: ['Warranties', 'Check expiration dates and find your original receipts.'], policies: ['Policy Documents', 'Save return policies, warranties, and card benefit guides as PDFs.'], settings: ['Settings', 'How your receipt data is stored.'] };
   $('page-title').textContent = titles[view][0]; $('page-subtitle').textContent = titles[view][1];
-  $('purchases-title').textContent = view === 'returns' ? 'Tracked returns' : view === 'warranties' ? 'Tracked warranties' : view === 'purchases' ? 'All purchases' : 'Recent purchases';
+  $('purchases-title').textContent = view === 'returns' ? 'Tracked returns' : view === 'warranties' ? 'Tracked warranties' : view === 'purchases' ? 'Purchase history' : 'Recent purchases';
   $('settings-panel').hidden = view !== 'settings';
   $('policy-panel').hidden = view !== 'policies';
   const hidePurchases = view === 'settings' || view === 'policies';
   document.querySelector('.heading-actions').hidden = view === 'policies';
-  document.querySelector('.stats').hidden = hidePurchases || isTrackingView;
+  document.querySelector('.stats').hidden = hidePurchases || isPurchaseList;
   document.querySelector('.content-grid').hidden = hidePurchases;
-  document.querySelector('.content-grid').classList.toggle('tracking-view', isTrackingView);
-  document.querySelector('.category-panel').hidden = isTrackingView;
-  document.querySelector('.right-column').hidden = isTrackingView;
+  document.querySelector('.content-grid').classList.toggle('purchase-list-view', isPurchaseList);
+  document.querySelector('.category-panel').hidden = isPurchaseList;
+  document.querySelector('.right-column').hidden = isPurchaseList;
+  const filters = $('purchase-filters');
+  if (view === 'purchases') $('table-wrap').before(filters);
+  else $('no-matches').after(filters);
   for (const link of document.querySelectorAll('[data-view]')) { const active = link.dataset.view === view; link.classList.toggle('active', active); if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current'); }
   renderTable();
 }
@@ -263,17 +271,22 @@ function openForm(p = null, image = null, fields = null) {
   if (p) for (const field of ['store', 'item', 'category', 'payment', 'returnBy', 'warrantyEnd', 'notes']) form.elements.namedItem(field).value = p[field] || '';
   form.elements.amount.value = p ? (p.cents / 100).toFixed(2) : fields?.amount || '';
   if (fields?.store) form.elements.store.value = fields.store;
-  $('receipt-form-guidance').textContent = image ? 'Review the suggested fields and fill in any missing details.' : 'Enter the details from your purchase.';
+  if (fields) form.elements.namedItem('item').value = fields.store ? `Receipt from ${fields.store}` : 'Scanned receipt';
+  $('receipt-form-options').open = !fields;
+  $('receipt-form-guidance').textContent = fields ?
+    'Check the suggested store, date, and total before saving. You can rename the receipt or add details.' :
+    'Enter the details from your purchase.';
   const photoDetails = $('receipt-form-photo');
   const photo = $('receipt-form-photo-image');
   photoDetails.hidden = !receiptImageId;
   photoDetails.open = false;
   if (receiptImageId) photo.src = receiptImageUrl(receiptImageId);
   else photo.removeAttribute('src');
-  $('dialog-title').textContent = p ? 'Edit Receipt' : 'Add Receipt';
+  $('dialog-title').textContent = p ? 'Edit Receipt' : fields ? 'Review Receipt' : 'Add Receipt Manually';
   $('save-button').textContent = p ? 'Save Changes' : 'Save Receipt';
   receiptDialog.showModal();
-  form.elements.store.focus();
+  const missing = fields && ['store', 'date', 'amount'].find(name => !form.elements.namedItem(name).value);
+  form.elements.namedItem(missing || 'store').focus();
 }
 
 function closeForm() {
@@ -424,9 +437,8 @@ setupReceiptLibrary({
   openPurchase: openDetail,
   linkedPurchase: imageId => purchases.find(purchase => purchase.receiptImageId === imageId),
   useReceipt: (image, fields) => openForm(null, image, fields),
+  enterManually: () => openForm(),
 });
-$('add-receipt').addEventListener('click', () => openForm());
-$('empty-add').addEventListener('click', () => openForm());
 $('receipt-form').addEventListener('submit', saveForm);
 $('export-data').addEventListener('click', exportData);
 $('purchase-search').addEventListener('input', renderTable);
