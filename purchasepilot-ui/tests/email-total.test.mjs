@@ -47,3 +47,29 @@ test('recognizes numeric and month-name dates in photo receipt text', () => {
   assert.equal(receiptFields('Corner Store\nTransaction date: 7 Mar 2025').date, '2025-03-07');
   assert.equal(receiptFields('Corner Store\n2025-02-30').date, undefined);
 });
+
+test('autofills an explicit return deadline from email and photo receipt text', async () => {
+  const email = confirmation('Order date: 2026-12-01\nWarranty expires on 2027-03-01',
+    '<table><tr><td>Return deadline</td><td>December 6, 2026</td></tr></table>');
+  const fields = await readEmail(email);
+  assert.equal(fields.date, '2026-12-01');
+  assert.equal(fields.returnBy, '2026-12-06');
+  assert.equal(fields.warrantyEnd, '2027-03-01');
+  assert.equal(receiptFields('Sample Shop\nPurchase date: 2026-12-01\nReturn by 12/31/2026').returnBy, '2026-12-31');
+});
+
+test('leaves uncertain, unrelated, or ineligible return dates blank', async () => {
+  for (const lines of [
+    'Delivery date: December 6, 2026\nWarranty expires on 2027-03-01',
+    'Return within 30 days',
+    'Return by 12/06/2026',
+    'Return by 2026-11-30',
+    'Return by 2026-12-06 or 14 days after delivery',
+    'Final sale\nReturn by 2026-12-06',
+  ]) {
+    assert.equal(receiptFields('Sample Shop\nPurchase date: 2026-12-01\n' + lines).returnBy, undefined, lines);
+  }
+  const conflicting = confirmation('Return by 2026-12-06', '<p>Return deadline: December 7, 2026</p>');
+  assert.equal((await readEmail(conflicting)).returnBy, undefined);
+  assert.equal(receiptFields('Sample Shop\nLast day to return\n2026-12-01').date, undefined);
+});

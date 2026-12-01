@@ -1,10 +1,12 @@
-import { app, BrowserWindow, crashReporter, dialog, session } from 'electron';
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, safeStorage, session } from 'electron';
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { startServer } from './server.mjs';
 
 let server;
 let mainWindow;
+let startupWindow;
 let quitting = false;
 
 function recordEvent(event, details = {}) {
@@ -20,10 +22,49 @@ function recordEvent(event, details = {}) {
 }
 
 async function openWindow() {
+  const dist = join(app.getAppPath(), 'dist');
+  const icon = join(dist, 'purchasepilot.ico');
+  const splash = new BrowserWindow({
+    width: 420, height: 240, center: true, frame: false, show: false,
+    resizable: false, movable: false, backgroundColor: '#086963',
+    title: 'Starting PurchasePilot', icon,
+    webPreferences: {
+      nodeIntegration: false, contextIsolation: true, sandbox: true,
+      preload: join(dist, 'startup-preload.cjs'),
+    },
+  });
+  startupWindow = splash;
+  splash.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  splash.webContents.on('will-navigate', event => event.preventDefault());
+  const controlSplash = (event, action) => {
+    if (event.sender !== splash.webContents) return;
+    if (action === 'minimize') splash.minimize();
+    if (action === 'close') app.quit();
+  };
+  ipcMain.on('startup-window-action', controlSplash);
+  let handedOff = false;
+  splash.once('closed', () => {
+    startupWindow = undefined;
+    ipcMain.removeListener('startup-window-action', controlSplash);
+    if (!handedOff && !quitting) app.quit();
+  });
+  await splash.loadFile(join(dist, 'startup.html'));
+  if (splash.isDestroyed() || quitting) return;
+  splash.show();
+  recordEvent('splash-shown');
+  const minimumSplashTime = wait(850);
   if (!server) {
     const dataDir = process.env.PURCHASEPILOT_DATA_DIR || join(app.getPath('userData'), 'storage');
-    server = await startServer({ port: 0, dataDir });
+    const deviceStorage = process.platform === 'win32'
+      ? {
+        encrypt: value => safeStorage.encryptStringAsync(value).catch(() => safeStorage.encryptString(value)),
+        decrypt: value => safeStorage.decryptStringAsync(value)
+          .then(result => result.result).catch(() => safeStorage.decryptString(value)),
+      }
+      : undefined;
+    server = await startServer({ port: 0, dataDir, deviceStorage });
   }
+  if (splash.isDestroyed() || quitting) return;
   const origin = `http://127.0.0.1:${server.address().port}`;
   const uiSession = session.defaultSession;
   const fromApp = value => {
@@ -44,7 +85,9 @@ async function openWindow() {
     minHeight: 600,
     autoHideMenuBar: true,
     show: false,
+    backgroundColor: '#f5f7fa',
     title: 'PurchasePilot',
+    icon,
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, plugins: true },
   });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -57,7 +100,7 @@ async function openWindow() {
       detail: 'You can reopen your dashboard. Unsaved edits may have been lost.',
       buttons: ['Reopen dashboard', 'Close PurchasePilot'], cancelId: 1
     });
-    if (choice === 1) app.quit();
+    if (choice === 1 || !origin) app.quit();
     else window.loadURL(origin).catch(error => recordEvent('recovery-load-failed', { code: error.code }));
   });
   mainWindow.webContents.on('will-navigate', (event, url) => {
@@ -71,11 +114,27 @@ async function openWindow() {
     window.once('ready-to-show', resolve);
     window.once('closed', resolve);
   });
-  await Promise.all([window.loadURL(origin), readyToShow]);
-  if (!window.isDestroyed() && !quitting) {
-    window.show();
-    recordEvent('window-shown');
-  }
+  const loaded = window.loadURL(origin).then(() => window.webContents.executeJavaScript(`
+    new Promise(resolve => {
+      if (document.documentElement.hasAttribute('data-app-ready')) resolve();
+      else {
+        const timeout = setTimeout(resolve, 15000);
+        window.addEventListener('purchasepilot-ready', () => {
+          clearTimeout(timeout);
+          resolve();
+        }, { once: true });
+      }
+    })
+  `));
+  await Promise.all([loaded, readyToShow, minimumSplashTime]);
+  if (window.isDestroyed() || quitting) return;
+  handedOff = true;
+  if (splash.isMinimized()) {
+    window.showInactive();
+    window.minimize();
+  } else window.show();
+  if (!splash.isDestroyed()) splash.close();
+  recordEvent('window-shown');
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -89,12 +148,14 @@ if (!app.requestSingleInstanceLock()) {
   app.on('quit', (_event, exitCode) => recordEvent('quit', { exitCode }));
   app.on('second-instance', () => {
     recordEvent('second-instance');
-    if (mainWindow?.isMinimized()) mainWindow.restore();
-    mainWindow?.focus();
+    const active = startupWindow || mainWindow;
+    if (active?.isMinimized()) active.restore();
+    active?.focus();
   });
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => server?.close());
   app.whenReady().then(openWindow).catch(error => {
+    if (quitting) return;
     recordEvent('startup-failed', { code: error.code });
     dialog.showErrorBox('Could not open PurchasePilot', error.message);
     app.quit();

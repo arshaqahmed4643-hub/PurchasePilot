@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f5"><title>PurchasePilot — Your purchases, organized</title><link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="./styles.css"><script type="module" src="./app.js"></script></head>
 <body><a class="skip-link" href="#main">Skip to content</a><p id="account-startup-error" class="notice error" role="alert" hidden>Could not load your account. Reopen PurchasePilot to try again.</p><div id="app-shell" class="shell" hidden>
-<aside class="sidebar" aria-label="Main navigation"><a class="brand" href="#overview"><span class="brand-icon" aria-hidden="true">♧</span><span>PurchasePilot</span></a><nav id="nav" aria-label="Sections"><a href="#overview" data-view="overview" class="nav-link active" aria-current="page"><span class="nav-icon" aria-hidden="true">⌂</span>Overview</a><a href="#purchases" data-view="purchases" class="nav-link"><span class="nav-icon" aria-hidden="true">🛒</span>Purchases</a><a href="#returns" data-view="returns" class="nav-link"><span class="nav-icon" aria-hidden="true">↶</span>Returns</a><a href="#warranties" data-view="warranties" class="nav-link"><span class="nav-icon" aria-hidden="true">♢</span>Warranties</a><a href="#policies" data-view="policies" class="nav-link"><span class="nav-icon" aria-hidden="true">▤</span>Policy Documents</a><a href="#settings" data-view="settings" class="nav-link"><span class="nav-icon" aria-hidden="true">⚙</span>Settings</a></nav><small class="sidebar-foot">Your receipts stay on this device</small></aside>
+<aside class="sidebar" aria-label="Main navigation"><a class="brand" href="#overview"><img class="brand-icon" src="./favicon.svg" width="24" height="24" alt=""><span>PurchasePilot</span></a><nav id="nav" aria-label="Sections"><a href="#overview" data-view="overview" class="nav-link active" aria-current="page"><span class="nav-icon" aria-hidden="true">⌂</span>Overview</a><a href="#purchases" data-view="purchases" class="nav-link"><span class="nav-icon" aria-hidden="true">🛒</span>Purchases</a><a href="#returns" data-view="returns" class="nav-link"><span class="nav-icon" aria-hidden="true">↶</span>Returns</a><a href="#warranties" data-view="warranties" class="nav-link"><span class="nav-icon" aria-hidden="true">♢</span>Warranties</a><a href="#policies" data-view="policies" class="nav-link"><span class="nav-icon" aria-hidden="true">▤</span>Policy Documents</a><a href="#budgets" data-view="budgets" class="nav-link"><span class="nav-icon" aria-hidden="true">$</span>Budgets</a><a href="#settings" data-view="settings" class="nav-link"><span class="nav-icon" aria-hidden="true">⚙</span>Settings</a></nav><small class="sidebar-foot">Your receipts stay on this device</small></aside>
 <main id="main" class="main" tabindex="-1"><div class="heading-row"><div><h1 id="page-title">Your purchases, organized.</h1><p id="page-subtitle">Keep receipts, deadlines, and warranties in one place.</p></div><div class="heading-actions"><button id="open-receipt-library" class="button secondary" type="button">Receipt Library</button><button id="add-receipt" class="button primary" type="button"><span aria-hidden="true">＋</span> Add Receipt</button></div></div><div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
 <section class="stats" aria-label="Purchase summary"><article class="stat-card"><span class="stat-icon mint" aria-hidden="true">🛒</span><div><span class="stat-label">This month</span><strong id="month-spend">$0.00</strong><small id="month-count">0 purchases</small></div></article><article class="stat-card"><span class="stat-icon peach" aria-hidden="true">▣</span><div><span class="stat-label">Returns closing soon</span><strong id="returns-count">0 items</strong><small>Within the next 7 days</small></div></article><article class="stat-card"><span class="stat-icon mint" aria-hidden="true">♢</span><div><span class="stat-label">Active warranties</span><strong id="warranties-count">0 items</strong><small>Based on saved dates</small></div></article></section>
 <div class="content-grid"><div class="left-column"><section class="panel purchases-panel" aria-labelledby="purchases-title"><div class="panel-heading purchase-panel-heading">
@@ -11,7 +11,7 @@
 <div id="history-bulk" class="history-toolbar" hidden>
   <label><input id="select-history" type="checkbox"> Select all</label>
   <button id="delete-selected" type="button" class="button danger" disabled>Delete selected</button>
-</div><div id="table-wrap" class="table-wrap"><table><thead><tr><th id="history-check-heading" hidden><span class="sr-only">Select</span></th><th>Item</th><th>Store</th><th id="purchase-category-heading" hidden>Category</th><th id="purchase-date-heading">Purchased</th><th id="purchase-added-heading" hidden>Date added</th><th class="amount">Total</th><th id="purchase-status-heading" hidden>Status</th><th><span class="sr-only">Action</span></th></tr></thead><tbody id="purchase-rows"></tbody></table></div><div id="empty-purchases" class="empty-state" hidden><span class="empty-icon" aria-hidden="true">▤</span><h3>No receipts yet</h3><p>Add a receipt to see your purchases and spending here.</p><button class="button primary" id="empty-add" type="button">Add Receipt</button></div><div id="empty-returns" class="empty-state" hidden><h3>No tracked returns yet</h3><p>Add a return deadline or record a return in any purchase's details.</p><a class="button secondary" href="#purchases">Go to Purchases</a></div><div id="empty-warranties" class="empty-state" hidden><h3>No warranties saved yet</h3><p>Edit a purchase to add its warranty expiration date.</p><a class="button secondary" href="#purchases">Go to Purchases</a></div><div id="no-matches" class="empty-state" hidden><h3>No matching purchases</h3><p>Change or clear your filters.</p></div><div id="purchase-filters" class="filters" hidden><input type="search" id="purchase-search" placeholder="Search purchases" aria-label="Search purchases"><select id="category-filter" aria-label="Filter by category"><option value="">All categories</option><option>Electronics</option><option>Clothing</option><option>Home</option><option>Groceries</option><option>Food</option><option>Health</option><option>Other</option></select>
+</div><div id="table-wrap" class="table-wrap"><table><thead><tr><th id="history-check-heading" hidden><span class="sr-only">Select</span></th><th>Item</th><th id="purchase-store-heading">Store</th><th id="purchase-category-heading" hidden>Category</th><th id="purchase-date-heading">Purchased</th><th id="purchase-added-heading" hidden>Date added</th><th class="amount">Total</th><th id="purchase-status-heading" hidden>Status</th><th><span class="sr-only">Action</span></th></tr></thead><tbody id="purchase-rows"></tbody></table></div><div id="empty-purchases" class="empty-state" hidden><span class="empty-icon" aria-hidden="true">▤</span><h3>No receipts yet</h3><p>Add a receipt to see your purchases and spending here.</p><button class="button primary" id="empty-add" type="button">Add Receipt</button></div><div id="empty-returns" class="empty-state" hidden><h3>No tracked returns yet</h3><p>Add a return deadline or record a return in any purchase's details.</p><a class="button secondary" href="#purchases">Go to Purchases</a></div><div id="empty-warranties" class="empty-state" hidden><h3>No warranties saved yet</h3><p>Edit a purchase to add its warranty expiration date.</p><a class="button secondary" href="#purchases">Go to Purchases</a></div><div id="no-matches" class="empty-state" hidden><h3>No matching purchases</h3><p>Change or clear your filters.</p></div><div id="purchase-filters" class="filters" hidden><input type="search" id="purchase-search" placeholder="Search purchases" aria-label="Search purchases"><select id="category-filter" aria-label="Filter by category"><option value="">All categories</option><option>Electronics</option><option>Clothing</option><option>Home</option><option>Groceries</option><option>Food</option><option>Health</option><option>Other</option></select>
 <div id="purchase-history-filters" class="purchase-history-filters" hidden>
   <label>Sort by
     <select id="purchase-sort">
@@ -47,6 +47,10 @@
   <div class="panel-heading"><h2 id="spending-trend-title">Spending trend</h2><span class="panel-count">Last 6 months</span></div>
   <div id="spending-trend"></div>
 </section>
+<section id="budget-panel" class="panel" aria-labelledby="budget-title">
+  <div class="panel-heading"><h2 id="budget-title">Budget</h2><select id="budget-view" aria-label="Displayed budget" hidden></select></div>
+  <div class="category-summary"><div id="budget-summary"></div><div id="budget-alerts" role="status" aria-live="polite"></div><a href="#budgets" class="link-button">Manage budgets</a></div>
+</section>
 </div><div class="right-column"><section class="panel reminders-panel" aria-labelledby="returns-title"><div class="panel-heading"><h2 id="returns-title">Upcoming return deadlines</h2></div><div id="return-list" class="reminder-list"></div><p class="footnote">Dates come from your entries — confirm store policy.</p></section><section class="panel reminders-panel" aria-labelledby="warranty-title"><div class="panel-heading"><h2 id="warranty-title">Warranty reminders</h2></div><div id="warranty-list" class="reminder-list"></div></section>
 <section id="attention-panel" class="panel" aria-labelledby="attention-title">
   <div class="panel-heading"><h2 id="attention-title">Needs attention</h2></div>
@@ -72,13 +76,18 @@
   <p id="coverage-status" role="status"></p>
   <div id="coverage-list"></div>
 </section>
-<section id="settings-panel" class="panel settings-panel" hidden>
+<section id="budget-manager" class="panel settings-panel" hidden>
+  <div class="coverage-heading"><h2>Budget limits</h2><button class="button secondary" type="button" id="budget-add" hidden>Add another budget</button></div>
+  <div id="budget-limits"></div>
+  <button class="button primary" type="button" id="budget-create" disabled>Create budget +</button>
+</section><section id="settings-panel" class="panel settings-panel" hidden>
   <h2>Account</h2>
   <p>Signed in as <strong id="account-name"></strong>.</p>
   <form id="account-email-form">
     <label for="settings-email">Sign-in email</label>
     <div class="account-email-controls">
       <input id="settings-email" type="email" autocomplete="email" required maxlength="254">
+      <button id="view-account-email" class="button secondary" type="button">View saved email</button>
       <button id="save-account-email" class="button secondary" type="submit">Save email</button>
     </div>
     <p id="account-email-status" role="status">Use this email or your username to sign in.</p>
@@ -91,7 +100,7 @@
   <button id="sign-out" class="button secondary" type="button">Sign out</button>
   <div class="settings-receipts"><h2>Receipt data</h2><p>Your purchases and receipt photos are saved to this account on this device.</p><button id="export-data" class="button secondary" type="button">Export receipts as JSON</button></div>
 </section></main></div>
-<dialog id="history-editor" aria-labelledby="history-editor-title"><form id="history-picker"><div class="dialog-heading"><div><h2 id="history-editor-title">Delete selected purchases?</h2><p id="bulk-message"></p></div></div><div class="dialog-actions"><button id="cancel-history-edit" class="button secondary" type="button" autofocus>Cancel</button><button id="confirm-bulk" class="button danger" type="submit">Delete purchases</button></div></form></dialog><dialog id="receipt-dialog" aria-labelledby="dialog-title"><form id="receipt-form" novalidate><div class="dialog-heading"><div><h2 id="dialog-title">Add Receipt</h2><p id="receipt-form-guidance">Enter the details from your purchase.</p></div><button type="button" class="close-button" data-close-form aria-label="Close">×</button></div><div class="form-body receipt-form-layout"><details id="receipt-form-photo" hidden><summary>Original receipt</summary><div class="receipt-form-preview"><img id="receipt-form-photo-image" class="receipt-photo" alt="Original receipt photo"><pre id="email-preview" hidden></pre><a id="email-download" class="button secondary" download="confirmation.eml" hidden>Download original email</a></div></details><div class="receipt-form-fields"><div class="form-grid"><label>Store / merchant name <span>*</span><input name="store" required maxlength="80" autocomplete="organization" placeholder="e.g. Best Buy"></label><label>Item / purchase description <span>*</span><input name="item" required maxlength="120" placeholder="e.g. Wireless headphones"></label><label>Purchase date <span>*</span><input name="date" type="date" required></label><label>Total amount <span>*</span><div class="amount-input"><b>$</b><input name="amount" type="number" inputmode="decimal" min="0.01" max="9999999.99" step="0.01" required placeholder="0.00"></div></label><label>Category<select name="category"><option>Electronics</option><option>Clothing</option><option>Home</option><option>Groceries</option><option>Food</option><option>Health</option><option selected>Other</option></select></label></div><details id="receipt-form-options"><summary>Additional details</summary><div class="form-grid"><label>Payment method<input name="payment" maxlength="60" placeholder="e.g. Cash, debit, Visa"></label><label>Return deadline <small>(optional)</small><input name="returnBy" type="date"></label><label>Warranty expiration <small>(optional)</small><input name="warrantyEnd" type="date"></label><label class="full">Notes <small>(optional)</small><textarea name="notes" rows="3" maxlength="1000" placeholder="Anything else to remember"></textarea></label></div><fieldset class="policy-editor"><legend>Link policy documents</legend><p id="policy-editor-hint"></p><div id="policy-choices"></div></fieldset></details><p id="form-error" class="form-error" role="alert" hidden></p></div></div><div class="dialog-actions"><button type="button" class="button secondary" data-close-form>Cancel</button><button type="submit" class="button primary" id="save-button">Save Receipt</button></div></form></dialog><dialog id="detail-dialog" aria-labelledby="detail-title"><div id="detail-content"></div></dialog>
+<dialog id="history-editor" aria-labelledby="history-editor-title"><form id="history-picker"><div class="dialog-heading"><div><h2 id="history-editor-title">Delete selected purchases?</h2><p id="bulk-message"></p></div></div><div class="dialog-actions"><button id="cancel-history-edit" class="button secondary" type="button" autofocus>Cancel</button><button id="confirm-bulk" class="button danger" type="submit">Delete purchases</button></div></form></dialog><dialog id="receipt-dialog" aria-labelledby="dialog-title"><form id="receipt-form" novalidate><div class="dialog-heading"><div><h2 id="dialog-title">Add Receipt</h2><p id="receipt-form-guidance">Enter the details from your purchase.</p></div><button type="button" class="close-button" data-close-form aria-label="Close">×</button></div><div class="form-body receipt-form-layout"><details id="receipt-form-photo" hidden><summary>Original receipt</summary><div class="receipt-form-preview"><img id="receipt-form-photo-image" class="receipt-photo" alt="Original receipt photo"><pre id="email-preview" hidden></pre><a id="email-download" class="button secondary" download="confirmation.eml" hidden>Download original email</a></div></details><div class="receipt-form-fields"><div class="form-grid"><label>Store / merchant name <span>*</span><input name="store" required maxlength="80" autocomplete="organization" placeholder="e.g. Best Buy"></label><label>Item / purchase description <span>*</span><input name="item" required maxlength="120" placeholder="e.g. Wireless headphones"></label><label>Purchase date <span>*</span><input name="date" type="date" required></label><label>Total amount <span>*</span><div class="amount-input"><b>$</b><input name="amount" type="number" inputmode="decimal" min="0.01" max="9999999.99" step="0.01" required placeholder="0.00"></div></label><label>Category<select name="category"><option>Electronics</option><option>Clothing</option><option>Home</option><option>Groceries</option><option>Food</option><option>Health</option><option selected>Other</option></select></label></div><details id="receipt-form-options"><summary>Additional details</summary><div class="form-grid"><label>Payment method<input name="payment" maxlength="60" placeholder="e.g. Cash, debit, Visa"></label><label>Return deadline <small>(optional)</small><input name="returnBy" type="date"></label><label>Warranty expiration <small>(optional)</small><input name="warrantyEnd" type="date"></label><label class="full">Notes <small>(optional)</small><textarea name="notes" rows="3" maxlength="1000" placeholder="Anything else to remember"></textarea></label></div><fieldset class="policy-editor"><legend>Link policy documents</legend><p id="policy-editor-hint"></p><div id="policy-choices"></div></fieldset></details><label class="receipt-budget-option"><input type="checkbox" name="countTowardsBudget" checked> Count this purchase toward my budgets</label><p id="form-error" class="form-error" role="alert" hidden></p></div></div><div class="dialog-actions"><button type="button" class="button secondary" data-close-form>Cancel</button><button type="submit" class="button primary" id="save-button">Save Receipt</button></div></form></dialog><dialog id="detail-dialog" aria-labelledby="detail-title"><div id="detail-content"></div></dialog>
 <dialog id="receipt-library" aria-labelledby="receipt-library-title">
   <div class="dialog-heading">
     <div><h2 id="receipt-library-title">Receipt Library</h2><p>Choose a source to start a purchase.</p></div>
@@ -139,14 +148,39 @@
     </section>
     <p id="receipt-library-status" role="status" aria-live="polite"></p>
     <button id="reupload-receipt" class="button primary" type="button" hidden>Upload Another Photo</button>
-    <div id="receipt-library-list" class="receipt-library-list" aria-label="Saved receipt photos"></div>
+    <div id="receipt-library-list" class="receipt-library-list"></div>
+    <div id="receipt-unlinked" hidden>
+      <div class="receipt-pending-heading">
+        <button id="receipt-pending-toggle" type="button" aria-expanded="false" aria-controls="receipt-unlinked-list">Pending Receipts</button>
+        <button id="receipt-pending-info" class="overview-help-button" type="button" title="More info" aria-label="More info about Pending Receipts" aria-expanded="false" aria-controls="receipt-pending-help">i</button>
+      </div>
+      <p id="receipt-pending-help" class="muted-text" hidden>These files were saved without a matching purchase in Purchase History. This can happen if you leave the form before saving or delete a purchase in an older version of PurchasePilot. Open a receipt to finish adding the purchase, or select Delete Upload to remove the file.</p>
+      <div id="receipt-unlinked-list" class="receipt-library-list" hidden></div>
+    </div>
     <img id="receipt-image-preview" class="receipt-photo" alt="Saved receipt photo" hidden>
     <div id="receipt-image-actions" class="receipt-library-actions" hidden>
       <button type="button" id="scan-saved-receipt" class="button primary">Scan Receipt</button>
       <button type="button" id="enter-scanned-receipt" class="button secondary">Enter Details Manually</button>
       <button type="button" id="open-linked-purchase" class="button secondary">View Purchase</button>
+      <button type="button" id="delete-unlinked-receipt" class="button danger" hidden>Delete Upload</button>
     </div>
   </div>
+</dialog>
+<dialog id="budget-dialog" aria-labelledby="budget-dialog-title">
+  <form id="budget-form">
+    <div class="dialog-heading"><h2 id="budget-dialog-title">Create budget</h2></div>
+    <div class="form-body">
+      <div class="form-grid">
+        <label class="full">Time frame<select name="period" required></select></label>
+        <label id="budget-start-label" hidden>Start date<input name="from" type="date" required></label>
+        <label id="budget-end-label" hidden>End date<input name="through" type="date" required></label>
+        <label class="full">Overall limit ($, optional)<input name="limit" type="number" min="0.01" max="9999999.99" step="0.01"></label>
+      </div>
+      <details id="budget-options"><summary>Category limits (optional)</summary><div class="form-grid" id="budget-categories"></div></details>
+      <p id="budget-error" class="form-error" role="alert" hidden></p>
+    </div>
+    <div class="dialog-actions"><button type="button" id="budget-cancel" class="button secondary">Cancel</button><button class="button primary" id="budget-save">Save budget</button></div>
+  </form>
 </dialog>
 <dialog id="mfa-dialog" aria-labelledby="mfa-dialog-title">
   <div class="dialog-heading"><h2 id="mfa-dialog-title">Set up authenticator</h2></div>
@@ -214,6 +248,24 @@
   </div>
   <iframe id="policy-preview" title="Policy PDF preview"></iframe>
   <div class="dialog-actions"><a id="policy-download" class="button secondary">Download PDF</a></div>
+</dialog>
+<dialog id="sensitive-dialog" aria-labelledby="sensitive-title">
+  <form id="sensitive-form">
+    <div class="dialog-heading">
+      <div><h2 id="sensitive-title">Verify your identity</h2><p id="sensitive-description">Verification unlocks sensitive actions for 10 minutes.</p></div>
+    </div>
+    <div class="form-body">
+      <div class="form-grid">
+        <label id="sensitive-password-label" hidden>Password<input name="password" type="password" autocomplete="current-password" required maxlength="128" disabled></label>
+        <label>Six-digit authenticator code<input name="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{6}" maxlength="6" autofocus></label>
+      </div>
+      <p id="sensitive-error" class="form-error" role="alert" hidden></p>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="sensitive-cancel" class="button secondary">Cancel</button>
+      <button type="submit" class="button primary">Verify</button>
+    </div>
+  </form>
 </dialog>
 </body></html>
 

@@ -1,9 +1,10 @@
-import { STORAGE_KEY, CATEGORIES, today, localDate, daysUntil, money, dateLabel, centsFromInput, validatePurchase, isRecord } from './model.js';
+import { STORAGE_KEY, CATEGORIES, CATEGORY_COLORS, today, localDate, daysUntil, money, dateLabel, centsFromInput, validatePurchase, isRecord } from './model.js';
 import { receiptImageUrl, setupReceiptLibrary } from './receipt-library.js';
 import { setupPolicyDocuments } from './policy-documents.js';
 import { setupCoverage } from './coverage.js';
-import { fetchAccountData, loadAccount } from './account-session.js';
+import { downloadSensitive, fetchAccountData, loadAccount, requireSensitiveAccess } from './account-session.js';
 import { setupAccountMfa } from './account-mfa.js';
+import { setupBudgets } from './budgets.js';
 
 const $ = id => document.getElementById(id);
 const setMfaEnabled = setupAccountMfa();
@@ -12,10 +13,12 @@ const receiptDialog = $('receipt-dialog');
 const detailDialog = $('detail-dialog');
 const policies = setupPolicyDocuments(make);
 let purchases = [];
+const budgets = setupBudgets(() => purchases);
 const coverage = setupCoverage({ make, getPurchases: () => purchases, onChange: render, openPurchase: openDetail });
 let editingId = null;
 let receiptImageId;
 let receiptEmailId;
+let receiptUploadUrl;
 let editingHistory = false;
 const selectedHistory = new Set();
 let receiptUploadedAt;
@@ -59,14 +62,17 @@ async function load(importLegacy) {
   }
 }
 
-async function persist(next) {
+async function persist(next, privateEditId) {
   if (!purchaseVersion || saving) return false;
   saving = true;
   try {
+    const existingIds = new Set(purchases.map(purchase => purchase.id));
+    const payload = next.map(({ payment, notes, ...purchase }) =>
+      purchase.id === privateEditId || !existingIds.has(purchase.id) ? { ...purchase, payment, notes } : purchase);
     const response = await fetchAccountData('/api/purchases', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', 'If-Match': purchaseVersion },
-      body: JSON.stringify(next),
+      body: JSON.stringify(payload),
     });
     if (response.status === 412) {
       showNotice('Purchases changed in another window. Reopen PurchasePilot before saving again.', true, false);
@@ -74,7 +80,7 @@ async function persist(next) {
     }
     if (!response.ok) throw new Error('Could not save purchases');
     purchaseVersion = response.headers.get('ETag');
-    purchases = next;
+    purchases = await response.json();
     return true;
   } catch {
     showNotice('PurchasePilot could not save your changes. Please try again.', true);
@@ -213,6 +219,8 @@ function renderTable() {
     renderTable();
   };
   $('purchase-date-heading').textContent = isReturns ? 'Return deadline' : isWarranties ? 'Warranty expiration' : 'Purchased';
+  const overview = currentView === 'overview';
+  $('purchase-store-heading').hidden = overview;
   $('purchase-category-heading').hidden = !isPurchases;
   $('purchase-added-heading').hidden = !isPurchases;
   const statusHeading = $('purchase-status-heading');
@@ -223,9 +231,14 @@ function renderTable() {
     const itemCell = document.createElement('td');
     const item = make('button', 'item-button');
     item.type = 'button'; item.dataset.open = p.id;
-    item.append(make('span', 'item-icon', iconFor(p.category)), make('span', '', p.item));
+    const label = overview ? p.category + ' purchase' : p.item;
+    const thumbnail = make('span', 'item-icon', iconFor(p.category));
+    thumbnail.style.setProperty('--category-color', CATEGORY_COLORS[p.category]);
+    thumbnail.setAttribute('aria-hidden', 'true');
+    item.append(thumbnail, make('span', '', label));
     itemCell.append(item);
-    const store = make('td', '', p.store);
+    const store = make('td', '', overview ? '' : p.store);
+    store.hidden = overview;
     const date = make('td', '', dateLabel(isReturns ? p.returnBy : isWarranties ? p.warrantyEnd : p.date, true));
     if (isReturns && p.returnBy && !p.returned) {
       date.append(make('small', 'return-timing', deadlineTiming(p.returnBy)));
@@ -234,7 +247,7 @@ function renderTable() {
     const actionCell = make('td', isPurchases || isWarranties ? 'row-action purchase-row-actions' : 'row-action');
     const action = make('button', 'link-button', isReturns ? 'Manage' : 'View');
     action.type = 'button'; action.dataset.open = p.id;
-    action.setAttribute('aria-label', `${action.textContent} ${p.item}`);
+    action.setAttribute('aria-label', `${action.textContent} ${label}`);
     actionCell.append(action);
     if (isPurchases) {
       const edit = make('button', 'link-button', 'Edit');
@@ -285,15 +298,6 @@ function renderTable() {
   }
 }
 
-const categoryColors = {
-  Electronics: '#007e76',
-  Clothing: '#7753a5',
-  Home: '#2c6b9f',
-  Groceries: '#508440',
-  Food: '#b85038',
-  Health: '#ad7619',
-  Other: '#697585',
-};
 const shareLabel = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
 function renderCategories() {
@@ -312,7 +316,7 @@ function renderCategories() {
   const stops = [];
   let used = 0;
   for (const [category, cents] of entries) {
-    const color = categoryColors[category];
+    const color = CATEGORY_COLORS[category];
     const start = used / total * 100;
     used += cents;
     const end = used / total * 100;
@@ -326,7 +330,7 @@ function renderCategories() {
       fraction < 0.001 ? '<0.1%' : shareLabel.format(fraction)), make('strong', '', money(cents)));
     legend.append(row);
   }
-  const background = stops.length === 1 ? categoryColors[entries[0][0]] : `conic-gradient(${stops.join(', ')})`;
+  const background = stops.length === 1 ? CATEGORY_COLORS[entries[0][0]] : `conic-gradient(${stops.join(', ')})`;
   chart.style.setProperty('--spending-slices', background);
   layout.append(chart, legend);
   host.append(layout);
@@ -336,10 +340,10 @@ function renderReminders() {
   for (const [hostId, field, empty] of [['return-list', 'returnBy', 'No upcoming return deadlines.'], ['warranty-list', 'warrantyEnd', 'No active warranty dates saved.']]) {
     const host = $(hostId); host.replaceChildren();
     const matches = purchases.filter(p => p[field] && daysUntil(p[field]) >= 0 && (field !== 'returnBy' || !p.returned))
-      .map(p => ({ label: p.item, date: p[field], icon: iconFor(p.category), open: () => openDetail(p.id) }));
+      .map(p => ({ label: p.category + ' purchase', date: p[field], icon: iconFor(p.category), open: () => openDetail(p.id) }));
     if (field === 'warrantyEnd') {
       for (const plan of coverage.list().filter(plan => plan.ends && daysUntil(plan.ends) >= 0)) {
-        matches.push({ label: plan.plan, date: plan.ends, icon: '♢', open: () => coverage.openById(plan.id) });
+        matches.push({ label: 'Protection plan', date: plan.ends, icon: '♢', open: () => coverage.openById(plan.id) });
       }
     }
     matches.sort((a, b) => a.date.localeCompare(b.date));
@@ -406,11 +410,11 @@ function renderAttention() {
   const receipts = receiptLibrary.list();
   const groups = [
     { title: 'Receipts to review', reason: 'These files have no saved purchase. Review the details and save the purchase to clear the reminder.', action: 'Review', items: (receipts || []).filter(item => !receiptIds.has(item.id))
-      .map(item => ({ label: item.name, open: () => receiptLibrary.openReceipt(item.id) })) },
+      .map(item => ({ label: 'Saved receipt', open: () => receiptLibrary.openReceipt(item.id) })) },
     { title: 'Unlinked coverage', action: 'Link', items: coverage.list().filter(item => !purchaseIds.has(item.purchaseId))
-      .map(item => ({ label: item.plan, open: () => coverage.openById(item.id) })) },
+      .map(item => ({ label: 'Protection plan', open: () => coverage.openById(item.id) })) },
     { title: 'Pending refunds', action: 'View', items: purchases.filter(item => returnStatus(item) === 'pending').sort(purchaseSort)
-      .map(item => ({ label: item.item, open: () => openDetail(item.id) })) },
+      .map(item => ({ label: item.category + ' purchase', open: () => openDetail(item.id) })) },
   ].filter(group => group.items.length);
 
   if (!receipts) host.append(make('p', 'muted-text', 'Receipt status is unavailable. Open Receipt Library to try again.'));
@@ -440,6 +444,7 @@ function renderAttention() {
 }
 
 function render() {
+  budgets.render();
   renderStats(); renderTable(); renderCategories(); renderSpendingTrend(); renderReminders(); renderAttention(); coverage.render();
 }
 
@@ -477,25 +482,28 @@ function addOverviewHelp() {
 addOverviewHelp();
 
 function setView(view) {
-  if (!['overview', 'purchases', 'returns', 'warranties', 'policies', 'settings'].includes(view)) view = 'overview';
+  if (!['overview', 'purchases', 'returns', 'warranties', 'policies', 'budgets', 'settings'].includes(view)) view = 'overview';
   const changed = currentView !== view;
   currentView = view;
   if (view !== 'overview') document.querySelector('.overview-help-popover:popover-open')?.hidePopover();
   document.documentElement.dataset.section = view;
   const isPurchaseList = ['purchases', 'returns', 'warranties'].includes(view);
-  const titles = { overview: ['Your purchases, organized.', 'Keep receipts, deadlines, and warranties in one place.'], purchases: ['Purchases', 'Find purchases and manage their receipts.'], returns: ['Returns', 'Track return deadlines and refunds.'], warranties: ['Warranties', 'Check expiration dates and find your original receipts.'], policies: ['Policy Documents', 'Save return policies, warranties, and card benefit guides as PDFs.'], settings: ['Settings', 'How your receipt data is stored.'] };
+  const titles = { budgets: ['Budgets', 'Set overall and category spending limits for each period.'], overview: ['Your purchases, organized.', 'Keep receipts, deadlines, and warranties in one place.'], purchases: ['Purchases', 'Find purchases and manage their receipts.'], returns: ['Returns', 'Track return deadlines and refunds.'], warranties: ['Warranties', 'Check expiration dates and find your original receipts.'], policies: ['Policy Documents', 'Save return policies, warranties, and card benefit guides as PDFs.'], settings: ['Settings', 'How your receipt data is stored.'] };
   $('page-title').textContent = titles[view][0]; $('page-subtitle').textContent = titles[view][1];
   $('purchases-title').textContent = view === 'returns' ? 'Tracked returns' : view === 'warranties' ? 'Tracked warranties' : view === 'purchases' ? 'Purchase history' : 'Recent purchases';
   $('settings-panel').hidden = view !== 'settings';
   $('policy-panel').hidden = view !== 'policies';
   $('coverage-panel').hidden = view !== 'warranties';
-  const hidePurchases = view === 'settings' || view === 'policies';
-  document.querySelector('.heading-actions').hidden = view === 'policies';
+  $('budget-manager').hidden = view !== 'budgets';
+  const hidePurchases = view === 'budgets' || view === 'settings' || view === 'policies';
+  document.querySelector('.heading-actions').hidden = hidePurchases;
   document.querySelector('.stats').hidden = hidePurchases || isPurchaseList;
   document.querySelector('.content-grid').hidden = hidePurchases;
   document.querySelector('.content-grid').classList.toggle('purchase-list-view', isPurchaseList);
   document.querySelector('.category-panel').hidden = isPurchaseList;
   $('spending-trend-panel').hidden = view !== 'overview';
+  $('budget-panel').hidden = view !== 'overview';
+  if (view === 'overview') budgets.render();
   document.querySelector('.right-column').hidden = isPurchaseList;
   const filters = $('purchase-filters');
   if (view === 'purchases') $('table-wrap').before(filters);
@@ -511,13 +519,30 @@ function setView(view) {
   }
 }
 
-function openForm(p = null, image = null, fields = null) {
+async function privatePurchase(purchase) {
+  if (!await requireSensitiveAccess()) return null;
+  try {
+    const response = await fetchAccountData('/api/purchases/private/' + encodeURIComponent(purchase.id));
+    if (!response.ok) throw new Error('Could not load private purchase details.');
+    return { ...purchase, ...await response.json() };
+  } catch (error) {
+    showNotice(error.message, true);
+    return null;
+  }
+}
+
+async function openForm(p = null, image = null, fields = null) {
+  if (p) {
+    p = await privatePurchase(p);
+    if (!p) return;
+  }
   editingId = p?.id || null;
   const email = image?.type === 'message/rfc822';
   receiptImageId = p?.receiptImageId || (!email && image?.id);
   receiptEmailId = p?.receiptEmailId || (email && image.id);
   receiptUploadedAt = image?.createdAt;
   form.reset(); $('form-error').hidden = true;
+  form.elements.countTowardsBudget.checked = p?.countTowardsBudget !== false;
   policies.renderEditor(p);
   form.elements.date.value = p?.date || fields?.date || (image ? '' : today());
   form.elements.date.max = today();
@@ -531,7 +556,8 @@ function openForm(p = null, image = null, fields = null) {
     form.elements.warrantyEnd.value = fields.warrantyEnd || '';
   }
   if (CATEGORIES.includes(fields?.category)) form.elements.category.value = fields.category;
-  $('receipt-form-options').open = !fields || Boolean(email && (fields.notes || fields.warrantyEnd));
+  if (fields?.returnBy) form.elements.returnBy.value = fields.returnBy;
+  $('receipt-form-options').open = !fields || Boolean(fields.returnBy || (email && (fields.notes || fields.warrantyEnd)));
   $('receipt-form-guidance').textContent = fields ?
     'Compare the suggested fields with the original. Save the purchase to clear its review reminder.' :
     image ? 'Enter the purchase details and save to clear this receipt’s review reminder.' : 'Enter the details from your purchase.';
@@ -544,9 +570,12 @@ function openForm(p = null, image = null, fields = null) {
   $('email-preview').textContent = fields?.preview || '';
   $('email-preview').hidden = !fields?.preview;
   $('email-download').hidden = !receiptEmailId;
-  if (receiptEmailId) $('email-download').href = receiptImageUrl(receiptEmailId);
+  if (receiptUploadUrl) URL.revokeObjectURL(receiptUploadUrl);
+  receiptUploadUrl = image?.localFile ? URL.createObjectURL(image.localFile) : undefined;
+  if (receiptEmailId) $('email-download').href = receiptUploadUrl || receiptImageUrl(receiptEmailId);
+  else $('email-download').removeAttribute('href');
   receiptDialog.classList.toggle('receipt-review', photoDetails.open);
-  if (receiptImageId) photo.src = receiptImageUrl(receiptImageId);
+  if (receiptImageId) photo.src = receiptUploadUrl || receiptImageUrl(receiptImageId);
   else photo.removeAttribute('src');
   $('dialog-title').textContent = p ? 'Edit Receipt' : fields ? 'Review Receipt' : 'Add Receipt Manually';
   $('save-button').textContent = p ? 'Save Changes' : 'Save Receipt';
@@ -575,6 +604,7 @@ async function saveForm(event) {
   if (error) { $('form-error').textContent = error; $('form-error').hidden = false; const missing = [...form.querySelectorAll('[required]')].find(input => !input.value.trim()); if (missing) missing.focus(); return; }
   const previous = purchases.find(p => p.id === editingId);
   const record = { ...previous, id: editingId || (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`), store: data.store, item: data.item, date: data.date, cents: centsFromInput(data.amount), category: data.category, payment: data.payment, returnBy: data.returnBy, warrantyEnd: data.warrantyEnd, notes: data.notes, returned: previous?.returned || false, ...(receiptImageId && { receiptImageId }) };
+  record.countTowardsBudget = form.elements.countTowardsBudget.checked;
   if (!editingId) record.addedAt = receiptUploadedAt || new Date().toISOString();
   if (receiptEmailId) record.receiptEmailId = receiptEmailId;
   const policyDocumentIds = policies.selectedIds(previous?.policyDocumentIds);
@@ -582,7 +612,7 @@ async function saveForm(event) {
   else delete record.policyDocumentIds;
   const next = editingId ? purchases.map(p => p.id === editingId ? record : p) : [record, ...purchases];
   const wasEditing = !!editingId;
-  if (!await persist(next)) {
+  if (!await persist(next, record.id)) {
     const notice = $('notice');
     $('form-error').textContent = !notice.hidden && notice.classList.contains('error') ?
       notice.textContent : 'Could not save this receipt. Please try again.';
@@ -590,6 +620,7 @@ async function saveForm(event) {
     return;
   }
   closeForm(); detailDialog.close(); render();
+  void receiptLibrary.refresh().catch(() => {});
   showNotice(wasEditing ? 'Receipt updated successfully.' : 'Receipt added successfully.');
 }
 
@@ -651,8 +682,11 @@ function returnStatusForm(p) {
   return form;
 }
 
-function openDetail(id, showReceipt = false) {
-  const p = purchases.find(item => item.id === id); if (!p) return;
+async function openDetail(id, showReceipt = false) {
+  const purchase = purchases.find(item => item.id === id);
+  if (!purchase) return;
+  const p = await privatePurchase(purchase);
+  if (!p || detailDialog.open) return;
   const host = $('detail-content'); host.replaceChildren();
   const body = make('div', 'detail-body');
   const title = make('h2', '', p.item); title.id = 'detail-title';
@@ -663,6 +697,7 @@ function openDetail(id, showReceipt = false) {
     const original = make('a', 'button secondary', 'Download original email');
     original.href = receiptImageUrl(p.receiptEmailId);
     original.download = 'confirmation.eml';
+    original.addEventListener('click', downloadSensitive);
     body.append(original);
   }
   const linkedPolicies = policies.linkedDocuments(p);
@@ -689,7 +724,8 @@ function deletePurchase(p) {
   const body = make('div', 'detail-body');
   const title = make('h2', '', 'Delete purchase?'); title.id = 'detail-title';
   const message = `Remove “${p.item}” from your purchase history? This cannot be undone.`;
-  body.append(title, make('p', 'detail-store', p.receiptImageId ? `${message} Its photo will stay in Receipt Library.` : message));
+  body.append(title, make('p', 'detail-store', p.receiptImageId || p.receiptEmailId
+    ? `${message} Its receipt will also be deleted unless another purchase uses it.` : message));
   const error = make('p', 'form-error');
   error.setAttribute('role', 'alert');
   error.hidden = true;
@@ -704,6 +740,10 @@ function deletePurchase(p) {
   confirmDelete.addEventListener('click', async () => {
     cancel.disabled = confirmDelete.disabled = true;
     error.hidden = true;
+    if (!await requireSensitiveAccess('library')) {
+      cancel.disabled = confirmDelete.disabled = false;
+      return;
+    }
     if (!await persist(purchases.filter(item => item.id !== p.id))) {
       error.textContent = $('notice').classList.contains('error') ?
         $('notice').textContent : 'Could not delete this purchase. Please try again.';
@@ -712,6 +752,7 @@ function deletePurchase(p) {
       return;
     }
     detailDialog.close(); render(); showNotice('Purchase deleted. Dashboard totals updated.');
+    void receiptLibrary.refresh().catch(() => {});
   });
   actions.append(cancel, confirmDelete); host.append(body, actions);
   if (!fromDetails) detailDialog.showModal();
@@ -726,11 +767,12 @@ function updatePurchasePeriod() {
   renderTable();
 }
 
-function exportData() {
-  const blob = new Blob([JSON.stringify(purchases, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob); const link = document.createElement('a');
-  link.href = url; link.download = 'purchasepilot-receipts.json'; link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+async function exportData() {
+  if (!await requireSensitiveAccess()) return;
+  const link = document.createElement('a');
+  link.href = '/api/purchases/export';
+  link.download = 'purchasepilot-receipts.json';
+  link.click();
 }
 
 document.querySelectorAll('[data-close-form]').forEach(button => button.addEventListener('click', closeForm));
@@ -747,13 +789,17 @@ $('edit-history').addEventListener('click', () => {
   renderTable();
 });
 $('delete-selected').addEventListener('click', () => {
-  $('bulk-message').textContent = `Remove ${selectedHistory.size} selected purchase(s) from your history? Original receipt files stay in the library.`;
+  $('bulk-message').textContent = `Delete ${selectedHistory.size} selected purchase(s) and their receipts? Receipts shared with other purchases will be kept.`;
   $('history-editor').showModal();
 });
 $('history-picker').addEventListener('submit', async event => {
   event.preventDefault();
   if (saving || !selectedHistory.size) return;
   $('confirm-bulk').disabled = $('cancel-history-edit').disabled = true;
+  if (!await requireSensitiveAccess('library')) {
+    $('confirm-bulk').disabled = $('cancel-history-edit').disabled = false;
+    return;
+  }
   const saved = await persist(purchases.filter(p => !selectedHistory.has(p.id)));
   $('confirm-bulk').disabled = $('cancel-history-edit').disabled = false;
   if (!saved) {
@@ -763,12 +809,28 @@ $('history-picker').addEventListener('submit', async event => {
   $('history-editor').close();
   editingHistory = false;
   render();
+  void receiptLibrary.loadEntries().catch(() => {});
 });
 $('history-editor').addEventListener('cancel', event => { if (saving) event.preventDefault(); });
 $('cancel-history-edit').addEventListener('click', () => $('history-editor').close());
 $('export-data').addEventListener('click', exportData);
+$('email-download').addEventListener('click', event => {
+  if (!receiptUploadUrl) void downloadSensitive(event);
+});
+$('view-account-email').addEventListener('click', async () => {
+  if (!await requireSensitiveAccess()) return;
+  const status = $('account-email-status');
+  try {
+    const response = await fetchAccountData('/api/account/email');
+    if (!response.ok) throw new Error('Could not load your sign-in email.');
+    $('settings-email').value = (await response.json()).email || '';
+  } catch (error) {
+    status.textContent = error.message;
+  }
+});
 $('account-email-form').addEventListener('submit', async event => {
   event.preventDefault();
+  if (!await requireSensitiveAccess()) return;
   const button = $('save-account-email');
   const input = $('settings-email');
   const status = $('account-email-status');
@@ -822,7 +884,16 @@ window.addEventListener('hashchange', () => {
   setView(location.hash.slice(1));
   if (currentView === 'policies') void policies.refresh();
 });
-receiptDialog.addEventListener('close', () => { editingId = null; });
+receiptDialog.addEventListener('close', () => {
+  editingId = null;
+  if (receiptUploadUrl) {
+    URL.revokeObjectURL(receiptUploadUrl);
+    receiptUploadUrl = undefined;
+  }
+  $('receipt-form-photo-image').removeAttribute('src');
+  $('email-download').removeAttribute('href');
+  $('email-preview').textContent = '';
+});
 receiptDialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
 detailDialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
 try {
@@ -831,12 +902,15 @@ try {
     $('account-name').textContent = account.username;
     $('settings-email').value = account.email || '';
     setMfaEnabled(account.mfaEnabled);
-    await Promise.all([load(account.importLegacy), policies.refresh(), coverage.refresh(), receiptLibrary.loadEntries().catch(() => {})]);
+    await Promise.all([load(account.importLegacy), policies.refresh(), coverage.refresh(), budgets.load(), receiptLibrary.loadEntries().catch(() => {})]);
     render();
     setView(location.hash.slice(1));
     $('app-shell').hidden = false;
   }
 } catch {
   $('account-startup-error').hidden = false;
+} finally {
+  document.documentElement.dataset.appReady = '';
+  window.dispatchEvent(new Event('purchasepilot-ready'));
 }
 

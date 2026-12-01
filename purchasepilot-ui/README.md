@@ -15,6 +15,13 @@ npm run package:win
 
 Open the PurchasePilot executable in `release/`. The Windows x64 build launches from the executable and starts its own backend. Purchases and receipt photos are stored in a SQLite database in the app's Windows user-data directory.
 
+To build the Windows setup wizard, run `npm run package:win:installer` and open
+`PurchasePilot Setup 0.1.0.exe` in `release/`. The wizard lets you choose an
+install folder and opt into a desktop shortcut. You can also launch the installed
+app from the Start menu and uninstall it from Windows Settings. The installer
+uses the same Windows user-data directory as the portable build and keeps that
+data when uninstalling.
+
 To open the desktop app from source during development, run `npm run desktop` after installing dependencies.
 
 ## Scan a receipt

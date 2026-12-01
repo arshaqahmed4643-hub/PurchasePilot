@@ -10,7 +10,7 @@
 </head>
 <body class="account-page">
   <main class="panel account-panel">
-    <p class="account-brand"><span aria-hidden="true">♧</span> PurchasePilot</p>
+    <p class="account-brand"><img src="./favicon.svg" width="24" height="24" alt=""> PurchasePilot</p>
     <h1 id="account-title">Sign in</h1>
     <p id="account-description">Sign in to access your receipts and purchase history on this device.</p>
     <form id="account-form" method="post" action="/login">
@@ -29,6 +29,10 @@
     <form id="mfa-login-form" hidden>
       <div class="form-grid">
         <label>Authenticator or recovery code<input id="mfa-login-code" required maxlength="24" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"></label>
+        <label class="mfa-remember-option">
+          <input type="checkbox" id="mfa-remember">
+          <span>Keep me signed in on this device for 7 days</span>
+        </label>
       </div>
       <p id="mfa-login-error" class="form-error" role="alert" hidden></p>
       <button id="mfa-login-submit" class="button primary" type="submit">Verify and sign in</button>

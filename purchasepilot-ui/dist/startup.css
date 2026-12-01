@@ -1,0 +1,56 @@
+.startup-window { background: #086963; }
+
+.startup-screen {
+  position: fixed;
+  inset: 18px 0 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  background: #086963;
+  color: #fffaf0;
+  font: 650 30px/1.2 system-ui, sans-serif;
+}
+
+.startup-controls {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  display: flex;
+}
+
+.startup-controls button {
+  width: 44px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fffaf0;
+  font: 20px/1 system-ui, sans-serif;
+}
+
+.startup-controls button:hover { background: rgb(255 255 255 / 15%); }
+.startup-controls button:last-child:hover { background: #a83632; }
+.startup-controls button:focus-visible { outline: 2px solid #fffaf0; outline-offset: -3px; }
+
+.startup-screen img {
+  display: block;
+}
+
+.startup-spinner {
+  width: 24px;
+  height: 24px;
+  border: 2px solid rgb(255 250 240 / 30%);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: startup-spin 650ms linear infinite;
+}
+
+@keyframes startup-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .startup-spinner { animation-duration: 1200ms; }
+}

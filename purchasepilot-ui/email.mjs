@@ -2,7 +2,7 @@ import PostalMime from 'postal-mime';
 import { convert } from 'html-to-text';
 import { getDocumentProxy } from 'unpdf';
 import { receiptFields } from './dist/receipt-ocr.js';
-import { purchaseDate } from './dist/receipt-date.js';
+import { purchaseDate, returnDeadline } from './dist/receipt-date.js';
 import { validDate } from './dist/model.js';
 
 export async function parseEmail(bytes) {
@@ -82,8 +82,10 @@ export async function readEmail(bytes) {
   const attachments = mail.attachments.map(a => a.filename || a.mimeType);
   const embedded = mail.attachments.filter(a => ['image/jpeg','image/png','image/webp'].includes(a.mimeType))
     .sort((a,b) => b.content.byteLength - a.content.byteLength)[0];
+  const sources = [...parts, htmlText].map(part => part.slice(0, 150000));
+  const date = purchaseDate(...sources);
   return {
-    ...fields, date: purchaseDate(...[...parts, htmlText].map(part => part.slice(0, 150000))),
+    ...fields, date, returnBy: returnDeadline(date, ...sources),
     amount: total?.amount, store: merchant.slice(0, 80), item: mail.subject?.slice(0,120),
     notes: warranty.join('\n').slice(0,1000), warrantyEnd: end && validDate(end) ? end : '',
     preview: [mail.subject, mail.from?.address, total?.evidence, body, attachments.length && 'Attachments: ' + attachments.join(', ')].filter(Boolean).join('\n\n'),

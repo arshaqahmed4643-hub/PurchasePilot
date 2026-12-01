@@ -1,6 +1,7 @@
 import { scanReceipt } from './receipt-ocr.js';
+import { dateLabel, money } from './model.js';
 import { cropReceipt } from './receipt-autocrop.js';
-import { fetchAccountData } from './account-session.js';
+import { fetchAccountData, requireSensitiveAccess } from './account-session.js';
 
 export function receiptImageUrl(id) {
   return `/api/receipts/${encodeURIComponent(id)}/image`;
@@ -17,7 +18,14 @@ async function readResponse(response, errorMessage) {
 export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, enterManually, onEntriesChange }) {
   const get = id => document.getElementById(id);
   const dialog = get('receipt-library');
+  const heading = get('receipt-library-title');
+  const close = get('close-receipt-library');
   const list = get('receipt-library-list');
+  const unlinked = get('receipt-unlinked');
+  const unlinkedList = get('receipt-unlinked-list');
+  const pendingToggle = get('receipt-pending-toggle');
+  const pendingInfo = get('receipt-pending-info');
+  const pendingHelp = get('receipt-pending-help');
   const status = get('receipt-library-status');
   const camera = get('receipt-camera');
   const liveCamera = get('receipt-camera-live');
@@ -37,17 +45,32 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
   const scan = get('scan-saved-receipt');
   const manual = get('enter-scanned-receipt');
   const openLinked = get('open-linked-purchase');
+  const remove = get('delete-unlinked-receipt');
   let selected;
+  let uploadPreview;
   let stream;
   let busy = false;
+  let checkingAccess = false;
+  let browsing = false;
+  let viewingUnlinked = false;
+  let idleTimer;
+  let lastActivity = 0;
   let opening = 0;
   let entries;
+  let summary;
   let listVersion = 0;
   let original;
   let straightened;
   let autoCropTried = false;
   let autoCropEnabled = true;
   let turns = 0;
+
+  function setDisclosure(button, panel, expanded) {
+    button.setAttribute('aria-expanded', String(expanded));
+    panel.hidden = !expanded;
+  }
+  pendingToggle.addEventListener('click', () => setDisclosure(pendingToggle, unlinkedList, unlinkedList.hidden));
+  pendingInfo.addEventListener('click', () => setDisclosure(pendingInfo, pendingHelp, pendingHelp.hidden));
 
   function updateStatus(message, offerReplacement = false) {
     status.textContent = message;
@@ -63,45 +86,101 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
   }
 
   function select(entry) {
+    if (uploadPreview) URL.revokeObjectURL(uploadPreview);
+    uploadPreview = undefined;
     selected = entry;
     get('receipt-image-actions').hidden = !entry;
     preview.hidden = !entry || entry.type === 'message/rfc822';
-    if (!preview.hidden) preview.src = receiptImageUrl(entry.id);
+    if (!preview.hidden) {
+      if (entry.localFile) uploadPreview = URL.createObjectURL(entry.localFile);
+      preview.src = uploadPreview || receiptImageUrl(entry.id);
+    }
     else preview.removeAttribute('src');
     const purchase = entry && linkedPurchase(entry.id);
     scan.hidden = manual.hidden = !!purchase;
     openLinked.hidden = !purchase;
-    for (const button of list.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.imageId === entry?.id));
+    remove.hidden = !entry || !!purchase || !browsing || !!entry.localFile;
+    for (const button of dialog.querySelectorAll('[data-image-id]')) button.setAttribute('aria-pressed', String(button.dataset.imageId === entry?.id));
   }
 
-  async function loadEntries() {
+  async function loadEntries(full = false) {
     const version = ++listVersion;
-    const loaded = await readResponse(await fetchAccountData('/api/receipts'), 'Could not load the receipt library.');
+    const loaded = await readResponse(await fetchAccountData(full ? '/api/receipts' : '/api/receipts/status'), 'Could not load the receipt library.');
     if (version !== listVersion) return;
-    if (entries?.length === loaded.length && entries.every((entry, index) => entry.id === loaded[index].id)) return;
-    entries = loaded;
+    if (full) entries = loaded;
+    else summary = loaded;
     onEntriesChange();
   }
 
   function renderEntries() {
-    list.replaceChildren();
-    if (!entries?.length) {
+    const linked = (entries || []).filter(entry => linkedPurchase(entry.id));
+    const pending = (entries || []).filter(entry => !linkedPurchase(entry.id));
+    unlinked.hidden = list.hidden || !pending.length;
+    pendingToggle.textContent = 'Pending Receipts (' + pending.length + ')';
+    renderTable(list, linked, 'Saved receipts');
+    renderTable(unlinkedList, pending, 'Pending receipts');
+  }
+
+  function showLibraryList() {
+    viewingUnlinked = false;
+    heading.textContent = 'Receipt Library';
+    heading.nextElementSibling.textContent = 'Choose a saved receipt to view its purchase.';
+    close.setAttribute('aria-label', 'Close');
+    select(null);
+    updateStatus('');
+    list.hidden = false;
+    renderEntries();
+  }
+
+  function renderTable(host, records, label) {
+    host.replaceChildren();
+    if (!records.length) {
       const note = document.createElement('p');
       note.className = 'muted-text';
-      note.textContent = 'No receipts saved yet.';
-      list.append(note);
+      note.textContent = 'No receipts linked to purchases yet.';
+      host.append(note);
+      return;
     }
-    for (const entry of entries || []) {
+    const table = document.createElement('table');
+    table.setAttribute('aria-label', label);
+    const header = table.createTHead().insertRow();
+    for (const title of ['Filename', 'Purchase date', 'Total']) {
+      const cell = document.createElement('th');
+      cell.scope = 'col';
+      cell.textContent = title;
+      header.append(cell);
+    }
+    const body = table.createTBody();
+    for (const entry of records) {
+      const purchase = linkedPurchase(entry.id);
+      const row = body.insertRow();
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'button secondary';
       button.textContent = entry.name;
+      button.title = entry.name;
       button.dataset.imageId = entry.id;
       button.setAttribute('aria-pressed', String(selected?.id === entry.id));
-      button.addEventListener('click', () => { select(entry); updateStatus(''); });
+      row.addEventListener('click', () => {
+        if (busy) return;
+        if (purchase) {
+          openPurchase(purchase.id);
+        } else {
+          viewingUnlinked = true;
+          heading.textContent = entry.name;
+          heading.nextElementSibling.textContent = 'Scan this receipt or enter its purchase details.';
+          close.setAttribute('aria-label', 'Back to Receipt Library');
+          list.hidden = unlinked.hidden = true;
+          select(entry);
+          updateStatus('');
+          scan.focus();
+        }
+      });
       button.disabled = busy;
-      list.append(button);
+      row.insertCell().append(button);
+      row.insertCell().textContent = purchase?.date ? dateLabel(purchase.date, true) : '—';
+      row.insertCell().textContent = Number.isFinite(purchase?.cents) ? money(purchase.cents) : '—';
     }
+    host.append(table);
   }
 
   function stopStream() {
@@ -152,7 +231,8 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
   }
 
   function finish(entry, fields) {
-    dialog.close();
+    if (viewingUnlinked) showLibraryList();
+    else dialog.close();
     useReceipt(entry, fields);
   }
 
@@ -161,7 +241,8 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
     updateStatus('Preparing text recognition…');
     try {
       if (entry.type === 'message/rfc822') {
-        const email = await readResponse(await fetchAccountData(`/api/receipts/${entry.id}/email`), 'Could not read this email.');
+        const email = entry.emailFields ??
+          await readResponse(await fetchAccountData(`/api/receipts/${entry.id}/email`), 'Could not read this email.');
         if (email.embedded && (!email.date || !email.amount)) {
           updateStatus('Reading the attached image…');
           const bytes = Uint8Array.from(atob(email.embedded.data), c => c.charCodeAt(0));
@@ -171,9 +252,13 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
         if (session === opening && dialog.open) finish(entry, email);
         return;
       }
-      const response = await fetchAccountData(receiptImageUrl(entry.id));
-      if (!response.ok) throw new Error('Could not open the saved image.');
-      const fields = await scanReceipt(await response.blob(), message => {
+      let image = entry.localFile;
+      if (!image) {
+        const response = await fetchAccountData(receiptImageUrl(entry.id));
+        if (!response.ok) throw new Error('Could not open the saved image.');
+        image = await response.blob();
+      }
+      const fields = await scanReceipt(image, message => {
         if (session === opening) updateStatus(message);
       });
       if (session !== opening || !dialog.open) return;
@@ -196,7 +281,7 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
   }
 
   async function upload(image) {
-    if (!image || busy) return;
+    if (!image || busy || !dialog.open) return;
     const session = opening;
     stopCamera();
     setBusy(true);
@@ -207,14 +292,15 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
         headers: { 'Content-Type': /\.eml$/i.test(image.name) ? 'message/rfc822' : image.type, 'X-Receipt-Name': encodeURIComponent(image.name) },
         body: image,
       });
-      const entry = await readResponse(response, 'The receipt photo could not be saved.');
+      const { emailFields, ...entry } = await readResponse(response, 'The receipt could not be saved.');
       listVersion++;
       entries = [entry, ...(entries || []).filter(item => item.id !== entry.id)];
+      summary = [{ id: entry.id }, ...(summary || []).filter(item => item.id !== entry.id)];
       onEntriesChange();
       if (session !== opening || !dialog.open) return;
-      select(entry);
+      select({ ...entry, localFile: image, emailFields });
       renderEntries();
-      if (session === opening && dialog.open) await process(entry, session);
+      if (session === opening && dialog.open) await process(selected, session);
     } catch (error) {
       if (session === opening) updateStatus(error.message);
     } finally {
@@ -223,21 +309,68 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
   }
 
   async function retry() {
+    const entry = selected;
+    if (!entry || busy) return;
+    if (!entry.localFile && !await requireSensitiveAccess('library')) return;
+    if (!dialog.open || busy || selected !== entry) return;
     setBusy(true);
     const session = opening;
-    try { await process(selected, session); }
+    try { await process(entry, session); }
     finally { if (session === opening) setBusy(false); }
   }
 
+  async function libraryActivity(action) {
+    try {
+      const response = await fetchAccountData('/api/account/library-activity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+        keepalive: action === 'close',
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  function resetIdleTimer() {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => dialog.close(), 60 * 60 * 1000);
+  }
+
+  async function keepLibraryActive(event) {
+    if (!event.isTrusted || !browsing || !dialog.open || Date.now() - lastActivity < 30_000) return;
+    lastActivity = Date.now();
+    if (await libraryActivity('active')) {
+      if (browsing) resetIdleTimer();
+    } else if (browsing) dialog.close();
+  }
+
   async function openLibrary(adding = false, selectedId) {
+    if (dialog.open || checkingAccess) return;
+    if (!adding) {
+      checkingAccess = true;
+      try {
+        if (!await requireSensitiveAccess('library') || !await libraryActivity('open')) return;
+      } finally {
+        checkingAccess = false;
+      }
+      browsing = true;
+      lastActivity = Date.now();
+      resetIdleTimer();
+    }
     opening += 1;
     const session = opening;
     select(null);
     list.replaceChildren();
-    const heading = get('receipt-library-title');
+    unlinked.hidden = true;
+    setDisclosure(pendingToggle, unlinkedList, false);
+    setDisclosure(pendingInfo, pendingHelp, false);
+    viewingUnlinked = false;
+    close.setAttribute('aria-label', 'Close');
     heading.textContent = selectedId ? 'Review receipt' : adding ? 'Add Receipt' : 'Receipt Library';
     heading.nextElementSibling.textContent = selectedId ? 'Save the purchase details to clear this reminder.' :
-      adding ? 'Choose a source to start a purchase.' : 'Choose a saved receipt to view its purchase or enter its details.';
+      adding ? 'Choose a source to start a purchase.' : 'Choose a saved receipt to view its purchase.';
     dialog.querySelector('.receipt-sources').hidden = !adding;
     get('enter-receipt-without-photo').hidden = !adding;
     list.hidden = adding || Boolean(selectedId);
@@ -245,7 +378,10 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
     setBusy(true);
     updateStatus('');
     try {
-      await loadEntries();
+      if (!adding) {
+        await loadEntries(true);
+        await loadEntries();
+      }
       if (session !== opening || !dialog.open) return;
       select(entries?.find(entry => entry.id === selectedId));
       renderEntries();
@@ -270,8 +406,67 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
     dialog.close();
     enterManually();
   });
-  get('close-receipt-library').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => { if (!dialog.open) stopCamera(); });
+  function backToList() {
+    showLibraryList();
+    if (!unlinked.hidden) pendingToggle.focus();
+    else close.focus();
+  }
+
+  close.addEventListener('click', () => {
+    if (viewingUnlinked) {
+      if (!busy) backToList();
+    }
+    else dialog.close();
+  });
+  dialog.addEventListener('cancel', event => {
+    if (!viewingUnlinked) return;
+    event.preventDefault();
+    if (!busy) backToList();
+  });
+  remove.addEventListener('click', async () => {
+    const entry = selected;
+    if (!entry || busy || !await requireSensitiveAccess('library') || selected !== entry || !dialog.open) return;
+    if (!window.confirm('Permanently delete this unlinked receipt?')) return;
+    const session = opening;
+    setBusy(true);
+    try {
+      await readResponse(await fetchAccountData(`/api/receipts/${entry.id}/unlinked`, { method: 'DELETE' }), 'Could not delete this receipt.');
+      listVersion++;
+      entries = (entries || []).filter(item => item.id !== entry.id);
+      summary = (summary || []).filter(item => item.id !== entry.id);
+      onEntriesChange();
+      if (opening === session && dialog.open) {
+        if (viewingUnlinked) backToList();
+        else {
+          select(null);
+          renderEntries();
+        }
+        updateStatus('Upload deleted.');
+      }
+    } catch (error) {
+      if (opening === session) updateStatus(error.message);
+    } finally {
+      if (opening === session) setBusy(false);
+    }
+  });
+  function endBrowsing() {
+    if (!browsing) return;
+    browsing = false;
+    clearTimeout(idleTimer);
+    void libraryActivity('close');
+  }
+
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) {
+      endBrowsing();
+      stopCamera();
+      select(null);
+    }
+  });
+  for (const event of ['pointerdown', 'keydown', 'scroll']) {
+    dialog.addEventListener(event, keepLibraryActive, { capture: true, passive: true });
+  }
+  window.addEventListener('pagehide', endBrowsing);
   reupload.addEventListener('click', () => input.click());
   get('choose-photo').addEventListener('click', () => input.click());
   get('choose-email').addEventListener('click', () => emailInput.click());
@@ -380,8 +575,15 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
   manual.addEventListener('click', () => finish(selected));
   openLinked.addEventListener('click', () => {
     const purchase = linkedPurchase(selected.id);
-    dialog.close();
     if (purchase) openPurchase(purchase.id);
   });
-  return { loadEntries, list: () => entries, openReceipt: id => openLibrary(false, id) };
+  async function refresh() {
+    if (browsing && dialog.open) {
+      const session = opening;
+      await loadEntries(true);
+      if (session === opening && dialog.open) renderEntries();
+    }
+    await loadEntries();
+  }
+  return { loadEntries, refresh, list: () => summary, openReceipt: id => openLibrary(false, id) };
 }

@@ -1,4 +1,4 @@
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,11 +10,15 @@ import { authenticatorSetup, decryptSecret, encryptSecret, matchingStep, recover
 const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const sessionLifetime = 12 * 60 * 60 * 1000;
+const rememberedSeconds = 7 * 24 * 60 * 60;
+const tokenDigest = token => createHash('sha256').update(token).digest('hex');
 const cookieName = 'pp_session';
 const cookieOptions = 'Path=/; HttpOnly; SameSite=Strict';
 const anonymousSalt = randomBytes(16);
 const anonymousHash = randomBytes(64);
 const mfaLifetime = 5 * 60 * 1000;
+const sensitiveLifetime = 10 * 60 * 1000;
+const libraryLifetime = 60 * 60 * 1000;
 const mfaAttemptLimit = 5;
 
 function sessionToken(req) {
@@ -75,11 +79,17 @@ function credentials(data, registering) {
   return { username, password: data.password, firstName, lastName, email };
 }
 
-export function openAccounts(dataDir) {
+export function openAccounts(dataDir, deviceStorage) {
   mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(join(dataDir, 'accounts.sqlite'));
   db.exec(`
     PRAGMA busy_timeout = 3000;
+    CREATE TABLE IF NOT EXISTS remembered_sessions (
+      digest TEXT PRIMARY KEY,
+      account_id INTEGER NOT NULL,
+      expires INTEGER NOT NULL,
+      device_secret BLOB
+    );
     CREATE TABLE IF NOT EXISTS accounts (
       id INTEGER PRIMARY KEY,
       username TEXT NOT NULL UNIQUE,
@@ -101,6 +111,9 @@ export function openAccounts(dataDir) {
     for (const column of ['first_name', 'last_name', 'email']) {
       if (!columns.has(column)) db.exec('ALTER TABLE accounts ADD COLUMN ' + column + ' TEXT');
     }
+    if (!db.prepare('PRAGMA table_info(remembered_sessions)').all().some(column => column.name === 'device_secret')) {
+      db.exec('ALTER TABLE remembered_sessions ADD COLUMN device_secret BLOB');
+    }
     db.exec('CREATE UNIQUE INDEX IF NOT EXISTS accounts_email ON accounts(email); COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -120,33 +133,47 @@ export function openAccounts(dataDir) {
   const removeMfa = db.prepare('DELETE FROM account_mfa WHERE account_id = ? AND secret = ? AND last_step = ? AND recovery = ?');
   const failMfa = db.prepare('UPDATE account_mfa SET failures = CASE WHEN reset_at <= ? THEN 1 ELSE failures + 1 END, reset_at = CASE WHEN reset_at <= ? THEN ? ELSE reset_at END WHERE account_id = ? AND secret = ?');
   const sessions = new Map();
+  const sessionSecrets = new Map();
   const challenges = new Map();
   const enrollments = new Map();
+  const freshVerifications = new Map();
   const stores = new Map();
   let activePasswordChecks = 0;
 
   function clearExpiredSessions() {
     const now = Date.now();
     for (const [token, session] of sessions) {
-      if (session.expires <= now) sessions.delete(token);
+      if (session.expires <= now) {
+        sessions.delete(token);
+        sessionSecrets.delete(tokenDigest(token));
+      }
     }
   }
 
-  function remember(map, token, data) {
+  function remember(map, token, data, lifetime = mfaLifetime) {
     for (const [id, item] of map) {
       if (item.expires <= Date.now()) map.delete(id);
     }
     if (map.size >= 128) map.delete(map.keys().next().value);
-    map.set(token, { ...data, expires: Date.now() + mfaLifetime });
+    map.set(token, { ...data, expires: Date.now() + lifetime });
     const expires = map.get(token).expires;
     setTimeout(() => {
       if (map.get(token)?.expires === expires) map.delete(token);
-    }, mfaLifetime).unref();
+    }, lifetime).unref();
   }
 
   function revokeOtherSignIns(req, account) {
+    for (const session of db.prepare('DELETE FROM remembered_sessions WHERE account_id = ? RETURNING digest').all(account.id)) {
+      sessionSecrets.delete(session.digest);
+    }
+    for (const [token, verification] of freshVerifications) {
+      if (verification.accountId === account.id) freshVerifications.delete(token);
+    }
     for (const [token, session] of sessions) {
-      if (session.id === account.id && token !== sessionToken(req)) sessions.delete(token);
+      if (session.id === account.id) {
+        sessionSecrets.delete(tokenDigest(token));
+        if (token !== sessionToken(req)) sessions.delete(token);
+      }
     }
     for (const [token, challenge] of challenges) {
       if (challenge.account.id === account.id) challenges.delete(token);
@@ -162,7 +189,7 @@ export function openAccounts(dataDir) {
     }
   }
 
-  function verifyMfa(account, key, code, disable = false) {
+  function verifyMfa(account, secretFor, code, { disable = false, allowRecovery = true } = {}) {
     const config = readMfa.get(account.id);
     if (!config) throw new ApiError(409, 'Two-step verification changed. Start again.');
     const now = Date.now();
@@ -170,10 +197,10 @@ export function openAccounts(dataDir) {
       throw new ApiError(429, 'Too many code attempts. Wait five minutes and try again.');
     }
     const value = typeof code === 'string' ? code : '';
-    const digest = recoveryDigest(value);
+    const digest = allowRecovery ? recoveryDigest(value) : undefined;
     const recovery = JSON.parse(config.recovery);
     const index = digest ? recovery.indexOf(digest) : -1;
-    const step = digest ? undefined : matchingStep(decryptSecret(config.secret, key, account.id), value, now);
+    const step = digest ? undefined : matchingStep(secretFor(config), value, now);
     if (index < 0 && (step === undefined || step <= config.last_step)) {
       failMfa.run(now, now, now + mfaLifetime, account.id, config.secret);
       throw new ApiError(403, 'That code is invalid or already used. Try a fresh code.');
@@ -183,6 +210,7 @@ export function openAccounts(dataDir) {
     const result = disable ? removeMfa.run(...previous) :
       useMfa.run(step ?? config.last_step, JSON.stringify(recovery), ...previous);
     if (!result.changes) throw new ApiError(409, 'The verification state changed. Use a fresh code.');
+    return config;
   }
 
   async function manageMfa(req, res, path, data) {
@@ -195,11 +223,11 @@ export function openAccounts(dataDir) {
     }
     const account = accountById.get(session.id);
     const key = await passwordKey(data.password, account);
-    if (current(req) !== session) throw new ApiError(401, 'Sign in to continue.');
+    if (current(req)?.id !== session.id) throw new ApiError(401, 'Sign in to continue.');
     if (!key) throw new ApiError(403, 'The password is incorrect.');
     const token = sessionToken(req);
     if (path === '/api/account/mfa/disable') {
-      verifyMfa(account, key, data.code, true);
+      verifyMfa(account, config => decryptSecret(config.secret, key, account.id), data.code, { disable: true });
       enrollments.delete(token);
       revokeOtherSignIns(req, account);
       json(res, 200, { enabled: false });
@@ -209,7 +237,7 @@ export function openAccounts(dataDir) {
     if (path === '/api/account/mfa/setup') {
       const secret = randomBytes(20);
       const details = await authenticatorSetup(account, secret);
-      if (current(req) !== session) throw new ApiError(401, 'Sign in to continue.');
+      if (current(req)?.id !== session.id) throw new ApiError(401, 'Sign in to continue.');
       remember(enrollments, token, { secret, attempts: 0 });
       json(res, 200, details);
       return;
@@ -229,6 +257,7 @@ export function openAccounts(dataDir) {
     }
     enrollments.delete(token);
     revokeOtherSignIns(req, account);
+    sessionSecrets.set(tokenDigest(token), enrollment.secret);
     json(res, 200, { enabled: true, recoveryCodes: codes });
   }
 
@@ -236,7 +265,12 @@ export function openAccounts(dataDir) {
     const token = sessionToken(req);
     const session = sessions.get(token);
     if (session && session.expires > Date.now()) return session;
-    if (session) sessions.delete(token);
+    if (session) {
+      sessions.delete(token);
+      sessionSecrets.delete(tokenDigest(token));
+    }
+    if (token) return db.prepare(`SELECT a.id, a.username, r.device_secret FROM remembered_sessions r
+      JOIN accounts a ON a.id = r.account_id WHERE digest = ? AND expires > ?`).get(tokenDigest(token), Date.now());
   }
 
   function storageFor(account) {
@@ -247,15 +281,97 @@ export function openAccounts(dataDir) {
     return stores.get(account.id);
   }
 
-  function startSession(req, res, account) {
+  function forgetSession(req) {
+    const token = sessionToken(req);
+    sessions.delete(token);
+    if (token) sessionSecrets.delete(tokenDigest(token));
+    freshVerifications.delete(token);
+    if (token) db.prepare('DELETE FROM remembered_sessions WHERE digest = ?').run(tokenDigest(token));
+  }
+
+  async function startSession(req, res, account, remembered = false, mfa) {
     clearExpiredSessions();
-    sessions.delete(sessionToken(req));
     const token = randomBytes(32).toString('hex');
-    sessions.set(token, { id: account.id, username: account.username, expires: Date.now() + sessionLifetime });
-    json(res, 200, { username: account.username }, { 'Set-Cookie': `${cookieName}=${token}; ${cookieOptions}` });
+    const digest = tokenDigest(token);
+    let protectedSecret = null;
+    if (remembered && mfa && deviceStorage) {
+      try {
+        protectedSecret = await deviceStorage.encrypt(digest + ':' + account.id + ':' + mfa.secret.toString('hex'));
+      } catch {
+        // The current process can still verify codes if OS storage is unavailable.
+      }
+    }
+    if (mfa) {
+      const config = readMfa.get(account.id);
+      if (!config || !Buffer.from(config.secret).equals(mfa.configSecret)) {
+        throw new ApiError(409, 'Two-step verification changed. Sign in again.');
+      }
+    }
+    forgetSession(req);
+    if (mfa) {
+      if (!protectedSecret) sessionSecrets.set(digest, mfa.secret);
+      grantVerification(token, account.id);
+    }
+    let options = cookieOptions;
+    if (remembered) {
+      for (const expired of db.prepare('DELETE FROM remembered_sessions WHERE expires <= ? RETURNING digest').all(Date.now())) {
+        sessionSecrets.delete(expired.digest);
+      }
+      db.prepare('INSERT INTO remembered_sessions (digest, account_id, expires, device_secret) VALUES (?, ?, ?, ?)')
+        .run(digest, account.id, Date.now() + rememberedSeconds * 1000, protectedSecret);
+      options += '; Max-Age=' + rememberedSeconds;
+    } else {
+      sessions.set(token, { id: account.id, username: account.username, expires: Date.now() + sessionLifetime });
+    }
+    json(res, 200, { username: account.username }, { 'Set-Cookie': `${cookieName}=${token}; ${options}` });
+  }
+
+  async function stepUpSecret(req, account) {
+    const token = sessionToken(req);
+    const digest = tokenDigest(token);
+    if (sessionSecrets.has(digest)) return sessionSecrets.get(digest);
+    if (account.device_secret && deviceStorage) {
+      try {
+        const value = await deviceStorage.decrypt(Buffer.from(account.device_secret));
+        const prefix = digest + ':' + account.id + ':';
+        const hex = value.slice(prefix.length);
+        if (value.startsWith(prefix) && /^[a-f\d]{40}$/u.test(hex)) return Buffer.from(hex, 'hex');
+      } catch {
+        // A full sign-in can renew a device secret that cannot be opened.
+      }
+    }
+  }
+
+  function grantVerification(token, accountId) {
+    const previous = freshVerifications.get(token);
+    const libraryOpen = previous?.accountId === accountId && previous.expires > Date.now() && previous.libraryOpen;
+    remember(freshVerifications, token, {
+      accountId, libraryOpen, sensitiveUntil: Date.now() + sensitiveLifetime,
+    }, libraryLifetime);
+  }
+
+  function sensitiveAccess(req, account, scope = 'sensitive') {
+    if (!hasMfa(account)) return true;
+    const verification = freshVerifications.get(sessionToken(req));
+    return verification?.accountId === account.id &&
+      (scope === 'library' ? verification.expires : verification.sensitiveUntil) > Date.now();
+  }
+
+  function hasMfa(account) {
+    return Boolean(readMfa.get(account.id));
   }
 
   async function auth(req, res, path) {
+    if (req.method === 'GET' && path === '/api/account/sensitive-access') {
+      const account = current(req);
+      if (!account) json(res, 401, { error: 'Sign in to continue.' });
+      else {
+        const scope = new URL(req.url, 'http://localhost').searchParams.get('scope');
+        const allowed = sensitiveAccess(req, account, scope);
+        json(res, 200, { allowed, needsPassword: !allowed && !await stepUpSecret(req, account) });
+      }
+      return;
+    }
     if (req.method === 'GET' && path === '/api/account/status') {
       const registered = !!hasAccounts.get();
       json(res, 200, { registered, hasLegacyData: !registered && existsSync(join(dataDir, 'purchases.sqlite')) });
@@ -264,8 +380,15 @@ export function openAccounts(dataDir) {
     if (req.method === 'GET' && path === '/api/account/session') {
       const account = current(req);
       if (!account) json(res, 401, { error: 'Sign in to continue.' });
-      else json(res, 200, { username: account.username, email: profile.get(account.id).email,
-        importLegacy: account.id === 1, mfaEnabled: Boolean(readMfa.get(account.id)) });
+      else json(res, 200, { username: account.username, email: hasMfa(account) ? null : profile.get(account.id).email,
+        importLegacy: account.id === 1, mfaEnabled: hasMfa(account) });
+      return;
+    }
+    if (req.method === 'GET' && path === '/api/account/email') {
+      const account = current(req);
+      if (!account) json(res, 401, { error: 'Sign in to continue.' });
+      else if (!sensitiveAccess(req, account)) json(res, 403, { error: 'Verify your identity to view your email.' });
+      else json(res, 200, profile.get(account.id));
       return;
     }
     if (req.method === 'POST' && path === '/api/account/logout') {
@@ -275,25 +398,104 @@ export function openAccounts(dataDir) {
         return;
       }
       enrollments.delete(sessionToken(req));
-      sessions.delete(sessionToken(req));
+      forgetSession(req);
       json(res, 200, {}, { 'Set-Cookie': `${cookieName}=; Max-Age=0; ${cookieOptions}` });
       return;
     }
     const management = ['/api/account/mfa/setup', '/api/account/mfa/enable', '/api/account/mfa/disable'].includes(path);
     if (req.method !== 'POST' || (!management &&
-        !['/api/account/login', '/api/account/register', '/api/account/email', '/api/account/mfa/verify'].includes(path))) {
+        !['/api/account/login', '/api/account/register', '/api/account/email', '/api/account/mfa/verify', '/api/account/sensitive-access', '/api/account/library-activity'].includes(path))) {
       json(res, 404, { error: 'Not found.' });
       return;
     }
 
     try {
       const data = await readAccountForm(req);
+      if (path === '/api/account/library-activity') {
+        const account = current(req);
+        if (!account || req.headers['x-purchasepilot-account'] !== account.username) {
+          throw new ApiError(401, 'Sign in to continue.');
+        }
+        const token = sessionToken(req);
+        const verification = freshVerifications.get(token);
+        const browsing = verification?.libraryOpen === true;
+        if (!['open', 'active', 'close'].includes(data.action)) throw new ApiError(400, 'Invalid library action.');
+        if (hasMfa(account)) {
+          if (!sensitiveAccess(req, account, 'library') || (data.action === 'active' && !browsing)) {
+            throw new ApiError(403, 'Verify your identity to open the Receipt Library.');
+          }
+          if (data.action !== 'close' || browsing) {
+            const libraryOpen = data.action !== 'close';
+            remember(freshVerifications, token, { ...verification, libraryOpen }, libraryLifetime);
+          }
+        }
+        json(res, 200, {});
+        return;
+      }
       if (path === '/api/account/mfa/verify') {
         const challenge = challenges.get(data.challenge);
         if (!challenge || challenge.expires <= Date.now()) throw new ApiError(410, 'The sign-in step expired. Sign in again.');
-        verifyMfa(challenge.account, challenge.key, data.code);
+        const secretFor = config => decryptSecret(config.secret, challenge.key, challenge.account.id);
+        const config = verifyMfa(challenge.account, secretFor, data.code);
         challenges.delete(data.challenge);
-        startSession(req, res, challenge.account);
+        await startSession(req, res, challenge.account, data.remember === true, {
+          secret: secretFor(config), configSecret: Buffer.from(config.secret),
+        });
+        return;
+      }
+      if (path === '/api/account/sensitive-access') {
+        const account = current(req);
+        if (!account || req.headers['x-purchasepilot-account'] !== account.username) {
+          throw new ApiError(401, 'Sign in to continue.');
+        }
+        if (!hasMfa(account)) {
+          json(res, 200, { allowed: true });
+          return;
+        }
+        const configSecret = Buffer.from(readMfa.get(account.id).secret);
+        const token = sessionToken(req);
+        const digest = tokenDigest(token);
+        let secret = await stepUpSecret(req, account);
+        const restoring = !secret;
+        if (restoring) {
+          if (typeof data.password !== 'string' || data.password.length < 8 || data.password.length > 128) {
+            json(res, 409, { needsPassword: true, error: 'Enter your password once to restore code-only verification on this device.' });
+            return;
+          }
+          if (activePasswordChecks >= 2) throw new ApiError(429, 'Please wait a moment and try again.');
+          activePasswordChecks++;
+          try {
+            const key = await passwordKey(data.password, accountById.get(account.id));
+            if (!key) throw new ApiError(403, 'The password is incorrect.');
+            secret = decryptSecret(configSecret, key, account.id);
+          } finally {
+            activePasswordChecks--;
+          }
+        }
+        if (current(req)?.id !== account.id) throw new ApiError(401, 'Sign in to continue.');
+        verifyMfa(account, config => {
+          if (!configSecret.equals(config.secret)) throw new ApiError(409, 'Two-step verification changed. Sign in again.');
+          return secret;
+        }, data.code, { allowRecovery: false });
+        if (restoring) {
+          let encrypted;
+          if (deviceStorage && !sessions.has(token)) {
+            try {
+              encrypted = await deviceStorage.encrypt(digest + ':' + account.id + ':' + secret.toString('hex'));
+            } catch {
+              // Verification remains available in this process if the OS store is unavailable.
+            }
+          }
+          if (current(req)?.id !== account.id) throw new ApiError(401, 'Sign in to continue.');
+          const config = readMfa.get(account.id);
+          if (!config || !configSecret.equals(config.secret)) throw new ApiError(409, 'Two-step verification changed. Try again.');
+          if (encrypted) {
+            db.prepare('UPDATE remembered_sessions SET device_secret = ? WHERE digest = ? AND account_id = ?')
+              .run(encrypted, digest, account.id);
+          } else sessionSecrets.set(digest, secret);
+        }
+        grantVerification(token, account.id);
+        json(res, 200, { allowed: true });
         return;
       }
       if (path === '/api/account/email') {
@@ -301,6 +503,7 @@ export function openAccounts(dataDir) {
         if (!account || req.headers['x-purchasepilot-account'] !== account.username) {
           throw new ApiError(401, 'Sign in to continue.');
         }
+        if (!sensitiveAccess(req, account)) throw new ApiError(403, 'Verify your identity to change your email.');
         const email = checkedEmail(data.email);
         if (!linkEmail.run(email, account.id, email, account.id).changes) {
           throw new ApiError(409, 'That email address is already in use.');
@@ -327,7 +530,7 @@ export function openAccounts(dataDir) {
           const result = add.run(username, salt, hash, firstName, lastName, email);
           if (!result.changes) throw new ApiError(409, emailOwner.get(email) ?
             'That email address is already in use.' : 'That username is already in use.');
-          startSession(req, res, { id: Number(result.lastInsertRowid), username });
+          await startSession(req, res, { id: Number(result.lastInsertRowid), username });
         } else {
           const account = find.get(identifier, identifier);
           const key = await passwordKey(password, account);
@@ -340,7 +543,7 @@ export function openAccounts(dataDir) {
             json(res, 200, { challenge });
             return;
           }
-          startSession(req, res, account);
+          await startSession(req, res, account);
         }
       } finally {
         activePasswordChecks--;
@@ -354,6 +557,8 @@ export function openAccounts(dataDir) {
   return {
     auth,
     current,
+    sensitiveAccess,
+    hasMfa,
     storageFor,
     close() {
       sessions.clear();

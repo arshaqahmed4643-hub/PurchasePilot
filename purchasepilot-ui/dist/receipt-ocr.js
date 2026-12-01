@@ -1,5 +1,5 @@
 import { centsFromInput } from './model.js';
-import { purchaseDate } from './receipt-date.js';
+import { purchaseDate, returnDeadline } from './receipt-date.js';
 
 let scriptReady;
 
@@ -84,5 +84,7 @@ export function receiptFields(text) {
       totalPriority = priority;
     }
   }
-  return { store: store?.slice(0, 80), date: purchaseDate(text), amount, category: suggestCategory(store, lines.join(' ')) };
+  const date = purchaseDate(text);
+  return { store: store?.slice(0, 80), date, amount, category: suggestCategory(store, lines.join(' ')),
+    returnBy: returnDeadline(date, text) };
 }

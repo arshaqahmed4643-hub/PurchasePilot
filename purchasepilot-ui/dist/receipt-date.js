@@ -11,6 +11,8 @@ const dates = new RegExp([
 ].join('|'), 'gi');
 
 const purchaseLabel = /\b(?:(?:order|purchase|transaction|sale|receipt|invoice)\s+date|date\s+(?:ordered|purchased)|(?:placed|purchased|ordered)\s+on)\b/gi;
+const returnLabel = /^(?:[-•*]\s+)?(?:return\s+(?:by|deadline|window\s+ends(?:\s+on)?)|returns?\s+accepted\s+(?:until|through)|last\s+day\s+to\s+return|eligible\s+for\s+return\s+(?:until|through))\b/i;
+const noReturns = /\b(?:final sale|no returns|non[- ]returnable|cannot be returned)\b/i;
 const otherDate = /\b(?:ship(?:ping|s|ped|ment)?|deliver(?:y|ed|s)?|arriv(?:al|es|ing)|estimated|expected|return(?:s|ed)?|refund(?:ed)?|warrant(?:y|ies)|expir(?:es|ation|y)|valid\s+(?:through|until)|copyright)\b/i;
 const splitDateLabel = /(?:\b(?:date|by|until|through)|[:|])\s*[:|]?\s*$/i;
 const datePrefix = /^[\s:|=–—-]*(?:(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?),?\s+)?$/i;
@@ -51,7 +53,8 @@ export function purchaseDate(...sources) {
         }
       }
       const previousLine = lines[index - 1] || '';
-      if (otherDate.test(line) || (otherDate.test(previousLine) && splitDateLabel.test(previousLine))) continue;
+      if (otherDate.test(line) || returnLabel.test(previousLine) ||
+          (otherDate.test(previousLine) && splitDateLabel.test(previousLine))) continue;
       for (const match of line.matchAll(dates)) {
         const value = dateValue(match);
         if (validDate(value) && value <= currentDate) fallback.add(value);
@@ -59,5 +62,31 @@ export function purchaseDate(...sources) {
     }
   }
   const candidates = labeled.size ? labeled : fallback;
+  if (candidates.size === 1) return candidates.values().next().value;
+}
+
+export function returnDeadline(purchased, ...sources) {
+  const candidates = new Set();
+  for (const source of sources) {
+    if (noReturns.test(source)) return;
+    const lines = source.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    for (const [index, line] of lines.entries()) {
+      const label = returnLabel.exec(line);
+      if (!label) continue;
+      const afterLabel = line.slice(label[0].length);
+      const context = datePrefix.test(afterLabel) ? afterLabel + ' ' + (lines[index + 1] || '') : afterLabel;
+      const matches = [...context.matchAll(dates)];
+      if (!matches.length || !datePrefix.test(context.slice(0, matches[0].index))) continue;
+      if (matches.length !== 1) return;
+      const match = matches[0];
+      if (/\b(?:or|unless|whichever|if)\b/i.test(context.slice(match.index + match[0].length))) return;
+      // A short numeric date with two possible month/day orders is ambiguous.
+      const { first, second } = match.groups;
+      if (first && Number(first) <= 12 && Number(second) <= 12 && Number(first) !== Number(second)) return;
+      const value = dateValue(match);
+      if (!validDate(value) || (purchased && value < purchased)) return;
+      candidates.add(value);
+    }
+  }
   if (candidates.size === 1) return candidates.values().next().value;
 }

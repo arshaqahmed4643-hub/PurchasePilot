@@ -8,6 +8,7 @@ export function openStorage(directory) {
   const db = new DatabaseSync(join(directory, 'purchases.sqlite'));
   db.exec(`
     PRAGMA busy_timeout = 3000;
+    CREATE TABLE IF NOT EXISTS budgets (period TEXT PRIMARY KEY, details TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS purchase_state (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       records TEXT NOT NULL,
@@ -39,6 +40,14 @@ export function openStorage(directory) {
   const allImages = db.prepare('SELECT id, name, type, createdAt FROM receipt_images ORDER BY createdAt DESC, rowid DESC');
   const insertImage = db.prepare('INSERT INTO receipt_images VALUES (?, ?, ?, ?, ?)');
   const getImage = db.prepare('SELECT type, content FROM receipt_images WHERE id = ?');
+  const imageExists = db.prepare('SELECT 1 FROM receipt_images WHERE id = ?');
+  const deleteUnlinkedImage = db.prepare(`
+    DELETE FROM receipt_images WHERE id = ? AND NOT EXISTS (
+      SELECT 1 FROM purchase_state, json_each(purchase_state.records)
+      WHERE json_extract(value, '$.receiptImageId') = receipt_images.id
+         OR json_extract(value, '$.receiptEmailId') = receipt_images.id
+    )
+  `);
   const allPolicies = db.prepare('SELECT id, name FROM policy_documents ORDER BY rowid DESC');
   const insertPolicy = db.prepare('INSERT INTO policy_documents (id, name, content) VALUES (?, ?, ?)');
   const getPolicy = db.prepare('SELECT name, content FROM policy_documents WHERE id = ?');
@@ -56,13 +65,29 @@ export function openStorage(directory) {
     savePurchases(records, ifMatch) {
       db.exec('BEGIN IMMEDIATE');
       try {
-        const { revision } = readPurchases.get();
+        const { revision, records: previous } = readPurchases.get();
         const current = etag(revision);
         if (ifMatch && ifMatch !== '*' && !ifMatch.split(',').map(value => value.trim()).includes(current)) {
           db.exec('ROLLBACK');
           return { conflict: true, etag: current };
         }
+        const previousPurchases = JSON.parse(previous);
+        const nextPurchases = JSON.parse(records);
+        const previousReceipts = new Set(previousPurchases.flatMap(purchase => [purchase.receiptImageId, purchase.receiptEmailId]));
+        const missing = nextPurchases.some(purchase => [purchase.receiptImageId, purchase.receiptEmailId]
+          .some(id => id && !previousReceipts.has(id) && !imageExists.get(id)));
+        if (missing) {
+          db.exec('ROLLBACK');
+          return { missingReceipt: true };
+        }
         writePurchases.run(records);
+        const remaining = new Set(nextPurchases.map(purchase => purchase.id));
+        for (const purchase of previousPurchases) {
+          if (remaining.has(purchase.id)) continue;
+          for (const id of [purchase.receiptImageId, purchase.receiptEmailId]) {
+            if (id) deleteUnlinkedImage.run(id);
+          }
+        }
         db.exec('COMMIT');
         return { etag: etag(revision + 1) };
       } catch (error) {
@@ -81,6 +106,9 @@ export function openStorage(directory) {
     },
     getImage(id) {
       return getImage.get(id);
+    },
+    deleteUnlinkedImage(id) {
+      return Boolean(deleteUnlinkedImage.run(id).changes);
     },
     listPolicyDocuments() {
       return allPolicies.all();
@@ -107,6 +135,12 @@ export function openStorage(directory) {
     },
     getCoverageFile(id) {
       return getCoverageFile.get(id);
+    },
+    listBudgets() {
+      return Object.fromEntries(db.prepare('SELECT period, details FROM budgets').all().map(row => [row.period, JSON.parse(row.details)]));
+    },
+    saveBudget(period, details) {
+      db.prepare('INSERT INTO budgets VALUES (?, ?) ON CONFLICT(period) DO UPDATE SET details = excluded.details').run(period, JSON.stringify(details));
     },
     close() {
       db.close();

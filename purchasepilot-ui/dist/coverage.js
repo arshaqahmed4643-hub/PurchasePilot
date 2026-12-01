@@ -1,5 +1,5 @@
 import { dateLabel, today } from './model.js';
-import { fetchAccountData } from './account-session.js';
+import { downloadSensitive, fetchAccountData, requireSensitiveAccess } from './account-session.js';
 
 export function setupCoverage({ make, getPurchases, onChange, openPurchase }) {
   const get = id => document.getElementById(id);
@@ -11,6 +11,7 @@ export function setupCoverage({ make, getPurchases, onChange, openPurchase }) {
   const submit = get('save-coverage');
   const excerpts = get('coverage-excerpts');
   const download = get('coverage-download');
+  download.addEventListener('click', downloadSensitive);
   const names = ['plan', 'provider', 'product', 'planNumber', 'orderNumber', 'starts', 'ends', 'purchaseId'];
   let records = [];
   let loaded = false;
@@ -52,6 +53,7 @@ export function setupCoverage({ make, getPurchases, onChange, openPurchase }) {
       const original = make('a', 'button secondary', 'Download confirmation');
       original.href = fileUrl(record.id);
       original.download = record.name;
+      original.addEventListener('click', downloadSensitive);
       actions.append(edit, original);
       if (purchase) {
         const view = make('button', 'button secondary', 'View purchase');
@@ -186,9 +188,9 @@ export function setupCoverage({ make, getPurchases, onChange, openPurchase }) {
     render,
     list: () => records,
     isLoaded: () => loaded,
-    openById(id) {
+    async openById(id) {
       const record = records.find(item => item.id === id);
-      if (record) open(record);
+      if (record && await requireSensitiveAccess() && !dialog.open) open(record);
     },
   };
 }
