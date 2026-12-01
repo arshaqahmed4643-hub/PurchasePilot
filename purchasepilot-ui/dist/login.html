@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in to PurchasePilot</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./login.js"></script>
+</head>
+<body class="account-page">
+  <main class="panel account-panel">
+    <p class="account-brand"><span aria-hidden="true">♧</span> PurchasePilot</p>
+    <h1 id="account-title">Sign in</h1>
+    <p id="account-description">Sign in to access your receipts and purchase history on this device.</p>
+    <form id="account-form" method="post" action="/login">
+      <div class="form-grid">
+        <label data-register-only hidden>First name<input name="firstName" required disabled maxlength="80" autocomplete="given-name"></label>
+        <label data-register-only hidden>Last name<input name="lastName" required disabled maxlength="80" autocomplete="family-name"></label>
+        <label data-register-only hidden>Email<input name="email" type="email" required disabled maxlength="254" autocomplete="email"></label>
+        <label><span id="account-username-label">Username or email</span><input id="account-username" name="username" required maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+        <label>Password<input id="account-password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="current-password"></label>
+        <label data-register-only hidden>Confirm password<input name="passwordConfirmation" type="password" required disabled minlength="8" maxlength="128" autocomplete="new-password"></label>
+      </div>
+      <label id="account-legacy" hidden><input type="checkbox" id="account-confirm-legacy"> Keep the existing PurchasePilot data in this account.</label>
+      <p id="account-error" class="form-error" role="alert" hidden></p>
+      <button id="account-submit" class="button primary" type="submit" disabled>Sign in</button>
+    </form>
+    <form id="mfa-login-form" hidden>
+      <div class="form-grid">
+        <label>Authenticator or recovery code<input id="mfa-login-code" required maxlength="24" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"></label>
+      </div>
+      <p id="mfa-login-error" class="form-error" role="alert" hidden></p>
+      <button id="mfa-login-submit" class="button primary" type="submit">Verify and sign in</button>
+      <button id="mfa-login-back" class="link-button" type="button">Back to sign in</button>
+    </form>
+    <button id="account-toggle" class="link-button" type="button" disabled>Create an account</button>
+  </main>
+</body>
+</html>

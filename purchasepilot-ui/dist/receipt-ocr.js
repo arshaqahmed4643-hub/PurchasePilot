@@ -1,6 +1,24 @@
-import { centsFromInput, today, validDate } from './model.js';
+import { centsFromInput } from './model.js';
+import { purchaseDate } from './receipt-date.js';
 
 let scriptReady;
+
+const categoryClues = [
+  ['Electronics', /\b(electronics|best buy|micro center|gamestop)\b/i, /\b(usb(?:-c)?|hdmi|earbuds|headphones|charger|laptop|keyboard|monitor)\b/i],
+  ['Clothing', /\b(clothing|apparel|outfitters|old navy|uniqlo)\b/i, /\b(shirts?|jeans|socks|pullover|hoodie|jacket|sneakers)\b/i],
+  ['Home', /\b(home|hardware|furniture|ikea|lowe'?s)\b/i, /\b(desk lamp|desk mat|bedding|curtains|cookware|paint roller|bath towel)\b/i],
+  ['Groceries', /\b(grocer(?:y|ies)?|supermarket|aldi|kroger|trader joe'?s|whole foods)\b/i, /\b(rolled oats|yogurt|apples|bananas|eggs|milk|produce|ground beef)\b/i],
+  ['Food', /\b(restaurant|pizzeria|cafe|coffee shop|diner|taqueria|bistro)\b/i, /\b(pizza|burritos?|cheeseburgers?|lattes?|cappuccinos?|espressos?|dine[- ]in|takeout)\b/i],
+  ['Health', /\b(pharmacy|health supply|cvs|walgreens|rite aid)\b/i, /\b(thermometer|cold pack|bandages|vitamins|ibuprofen|acetaminophen|first aid)\b/i],
+];
+
+function suggestCategory(store, text) {
+  const matches = categoryClues.map(([category, merchant, items]) => ({
+    category,
+    score: Number(merchant.test(store || '')) * 2 + Number(items.test(text)),
+  })).sort((a, b) => b.score - a.score);
+  if (matches[0].score > matches[1].score) return matches[0].category;
+}
 
 function loadTesseract() {
   if (!scriptReady) {
@@ -52,19 +70,9 @@ export function receiptFields(text) {
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const store = lines.slice(0, 5).find(line => /[a-z]{2}/i.test(line) &&
     !/^(?:receipt|welcome|invoice|tax invoice|sales receipt|thank you|https?:|www\.|\d)\b/i.test(line));
-  let date;
   let amount;
   let totalPriority = -1;
   for (const [index, line] of lines.entries()) {
-    if (!date) {
-      const iso = line.match(/\b(20\d{2})[-/]([01]?\d)[-/]([0-3]?\d)\b/);
-      const us = !iso && line.match(/\b([01]?\d)[/.-]([0-3]?\d)[/.-](20\d{2}|\d{2})\b/);
-      const parts = iso ? iso.slice(1) : us && [us[3].length === 2 ? `20${us[3]}` : us[3], us[1], us[2]];
-      if (parts) {
-        const candidate = parts.map(part => part.padStart(2, '0')).join('-');
-        if (validDate(candidate) && candidate <= today()) date = candidate;
-      }
-    }
     const label = line.match(/^(grand\s+total|amount\s+(?:due|paid)|total\s+(?:due|paid|sale)|total)\b(?!\s+(?:tax|savings|items|discount|tender|change)\b)\s*[:=]?\s*(.*)$/i);
     if (!label) continue;
     const remainder = label[2] || lines[index + 1] || '';
@@ -76,5 +84,5 @@ export function receiptFields(text) {
       totalPriority = priority;
     }
   }
-  return { store: store?.slice(0, 80), date, amount };
+  return { store: store?.slice(0, 80), date: purchaseDate(text), amount, category: suggestCategory(store, lines.join(' ')) };
 }

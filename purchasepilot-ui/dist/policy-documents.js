@@ -1,4 +1,5 @@
 import { POLICY_DOCUMENT_LIMIT } from './model.js';
+import { fetchAccountData } from './account-session.js';
 
 export function setupPolicyDocuments(make) {
   const get = id => document.getElementById(id);
@@ -45,7 +46,7 @@ export function setupPolicyDocuments(make) {
   async function refresh() {
     const version = ++refreshVersion;
     try {
-      const response = await fetch('/api/policy-documents');
+      const response = await fetchAccountData('/api/policy-documents');
       if (!response.ok) throw new Error('Could not load policy documents.');
       const saved = await response.json();
       if (version !== refreshVersion) return;
@@ -69,7 +70,7 @@ export function setupPolicyDocuments(make) {
     uploading = file.disabled = upload.disabled = true;
     feedback.textContent = 'Saving PDF…';
     try {
-      const response = await fetch('/api/policy-documents', {
+      const response = await fetchAccountData('/api/policy-documents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/pdf', 'X-Policy-Name': encodeURIComponent(entry.name) },
         body: entry,

@@ -1,6 +1,8 @@
 # PurchasePilot UI
 
-PurchasePilot saves purchases and receipt photos on this device. Use the dashboard to view purchases, spending, return deadlines, and warranties.
+Create a local account or sign in when PurchasePilot starts. Each account has its own purchase history, receipt photos, and policy documents on this device. Use **Settings → Sign out** to switch accounts.
+
+If you already have saved PurchasePilot data, confirm that the first account should keep it when signing up. The first account will have access to the existing purchases, receipt photos, and policy documents.
 
 ## Build the Windows desktop app
 
@@ -17,7 +19,7 @@ To open the desktop app from source during development, run `npm run desktop` af
 
 ## Scan a receipt
 
-1. Open **Receipt Library** and choose **Use Camera** or upload a JPEG, PNG, or WebP image up to 12 MiB.
+1. Select **Add Receipt** and choose **Use Camera** or upload a JPEG, PNG, or WebP image up to 12 MiB.
 2. Take a photo if you chose the camera. PurchasePilot saves the image to the library and uses Tesseract.js to suggest the merchant, purchase date, and total.
 3. Review the suggestions, enter any missing fields, and save. Open the purchase details to see its original receipt photo.
 

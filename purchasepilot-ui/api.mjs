@@ -1,4 +1,6 @@
 import { isRecord, POLICY_DOCUMENT_LIMIT } from './dist/model.js';
+import { parseEmail, readEmail } from './email.mjs';
+import { handleCoverage } from './coverage.mjs';
 
 const imageLimit = 12 * 1024 * 1024;
 const recordLimit = 8 * 1024 * 1024;
@@ -8,18 +10,18 @@ const imageSignatures = {
   'image/webp': bytes => bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
 };
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(status, message) {
     super(message);
     this.status = status;
   }
 }
 
-function json(res, status, body, headers) {
+export function json(res, status, body, headers) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...headers }).end(JSON.stringify(body));
 }
 
-async function bodyBytes(req, limit) {
+export async function bodyBytes(req, limit) {
   const chunks = [];
   let length = 0;
   if (Number(req.headers['content-length']) > limit) {
@@ -40,7 +42,16 @@ async function bodyBytes(req, limit) {
 async function purchases(req, res, storage) {
   if (req.method === 'GET') {
     const { records, etag } = storage.getPurchases();
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ETag: etag }).end(records);
+    const saved = JSON.parse(records);
+    if (!saved.some(record => record.receiptImageId && !record.addedAt)) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ETag: etag }).end(records);
+      return;
+    }
+    const uploaded = new Map(storage.listImages().map(image => [image.id, image.createdAt]));
+    json(res, 200, saved.map(record => {
+      const addedAt = uploaded.get(record.receiptImageId);
+      return addedAt && !record.addedAt ? { ...record, addedAt } : record;
+    }), { ETag: etag });
     return;
   }
   if (req.method !== 'PUT') {
@@ -86,8 +97,8 @@ async function receipts(req, res, storage) {
     return;
   }
   const type = req.headers['content-type']?.toLowerCase();
-  if (!Object.hasOwn(imageSignatures, type)) {
-    throw new ApiError(415, 'Choose a JPEG, PNG, or WebP image.');
+  if (type !== 'message/rfc822' && !Object.hasOwn(imageSignatures, type)) {
+    throw new ApiError(415, 'Choose a receipt photo or an .eml confirmation email.');
   }
   let name;
   try {
@@ -99,7 +110,10 @@ async function receipts(req, res, storage) {
     throw new ApiError(400, 'Invalid receipt filename.');
   }
   const image = await bodyBytes(req, imageLimit);
-  if (!imageSignatures[type](image)) {
+  if (type === 'message/rfc822') {
+    try { await parseEmail(image); }
+    catch { throw new ApiError(400, 'Could not read this email. Export the original message as an .eml file.'); }
+  } else if (!imageSignatures[type](image)) {
     throw new ApiError(400, 'The file does not match the selected image format.');
   }
   json(res, 201, storage.addImage(name, type, image));
@@ -135,6 +149,10 @@ async function policyDocuments(req, res, storage) {
 
 export async function handleApi(req, res, storage, path) {
   try {
+    if (path === '/api/coverage' || path.startsWith('/api/coverage/')) {
+      await handleCoverage(req, res, storage, path);
+      return;
+    }
     if (path === '/api/purchases') {
       await purchases(req, res, storage);
       return;
@@ -163,7 +181,7 @@ export async function handleApi(req, res, storage, path) {
         return;
       }
     }
-    const match = /^\/api\/receipts\/([\da-f-]{36})\/image$/u.exec(path);
+    const match = /^\/api\/receipts\/([\da-f-]{36})\/(image|email)$/u.exec(path);
     if (match) {
       if (req.method !== 'GET') {
         json(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET' });
@@ -171,6 +189,12 @@ export async function handleApi(req, res, storage, path) {
       }
       const image = storage.getImage(match[1]);
       if (image) {
+        if (match[2] === 'email') {
+          if (image.type !== 'message/rfc822') throw new ApiError(404, 'Email not found.');
+          json(res, 200, await readEmail(image.content));
+          return;
+        }
+        if (image.type === 'message/rfc822') res.setHeader('Content-Disposition', 'attachment; filename="confirmation.eml"');
         res.writeHead(200, { 'Content-Type': image.type, 'Content-Length': image.content.length }).end(image.content);
         return;
       }

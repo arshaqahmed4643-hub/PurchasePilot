@@ -26,6 +26,13 @@ export function openStorage(directory) {
       name TEXT NOT NULL,
       content BLOB NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS coverage (
+      id TEXT PRIMARY KEY,
+      details TEXT NOT NULL,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      content BLOB NOT NULL
+    );
   `);
   const readPurchases = db.prepare('SELECT records, revision FROM purchase_state WHERE id = 1');
   const writePurchases = db.prepare('UPDATE purchase_state SET records = ?, revision = revision + 1 WHERE id = 1');
@@ -35,6 +42,10 @@ export function openStorage(directory) {
   const allPolicies = db.prepare('SELECT id, name FROM policy_documents ORDER BY rowid DESC');
   const insertPolicy = db.prepare('INSERT INTO policy_documents (id, name, content) VALUES (?, ?, ?)');
   const getPolicy = db.prepare('SELECT name, content FROM policy_documents WHERE id = ?');
+  const listCoverage = db.prepare('SELECT id, details, name FROM coverage ORDER BY rowid DESC');
+  const insertCoverage = db.prepare('INSERT INTO coverage VALUES (?, ?, ?, ?, ?)');
+  const updateCoverage = db.prepare('UPDATE coverage SET details = ? WHERE id = ? RETURNING id, name');
+  const getCoverageFile = db.prepare('SELECT name, type, content FROM coverage WHERE id = ?');
 
   const etag = revision => `"${revision}"`;
   return {
@@ -81,6 +92,21 @@ export function openStorage(directory) {
     },
     getPolicyDocument(id) {
       return getPolicy.get(id);
+    },
+    listCoverage() {
+      return listCoverage.all().map(({ id, details, name }) => ({ ...JSON.parse(details), id, name }));
+    },
+    addCoverage(details, name, type, content) {
+      const id = randomUUID();
+      insertCoverage.run(id, JSON.stringify(details), name, type, content);
+      return { ...details, id, name };
+    },
+    updateCoverage(id, details) {
+      const saved = updateCoverage.get(JSON.stringify(details), id);
+      if (saved) return { ...details, ...saved };
+    },
+    getCoverageFile(id) {
+      return getCoverageFile.get(id);
     },
     close() {
       db.close();
