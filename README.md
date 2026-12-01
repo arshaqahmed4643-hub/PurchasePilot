@@ -5,8 +5,8 @@ PurchasePilot is a Windows desktop app for saving receipts, tracking spending, a
 ## Download for Windows
 
 1. Sign in to GitHub with an account that has access to this repository.
-2. Open the [PurchasePilot 0.1.2 Windows preview](https://github.com/arshaqahmed4643-hub/PurchasePilot/releases/tag/v0.1.2-windows-preview).
-3. Under **Assets**, select **PurchasePilot-Setup-0.1.2-x64.exe**. Run the installer, then open **PurchasePilot** from the Start menu and create an account or sign in.
+2. Open the [PurchasePilot 0.1.3 Windows preview](https://github.com/arshaqahmed4643-hub/PurchasePilot/releases/tag/v0.1.3-windows-preview).
+3. Under **Assets**, select **PurchasePilot-Setup-0.1.3-x64.exe**. Run the installer, then open **PurchasePilot** from the Start menu and create an account or sign in.
 
 The installer is for 64-bit Windows PCs with an Intel or AMD processor. To update an existing installation, close PurchasePilot and run the new installer. Your local account and saved data stay on the device.
 
