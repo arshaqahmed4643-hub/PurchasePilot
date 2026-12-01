@@ -142,6 +142,9 @@ export function openStorage(directory) {
     saveBudget(period, details) {
       db.prepare('INSERT INTO budgets VALUES (?, ?) ON CONFLICT(period) DO UPDATE SET details = excluded.details').run(period, JSON.stringify(details));
     },
+    deleteBudget(period) {
+      db.prepare('DELETE FROM budgets WHERE period = ?').run(period);
+    },
     close() {
       db.close();
     }

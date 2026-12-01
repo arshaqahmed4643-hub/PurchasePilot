@@ -1,4 +1,4 @@
-import { BUDGET_PERIODS, CATEGORIES, isRecord, POLICY_DOCUMENT_LIMIT, validDate } from './dist/model.js';
+import { BUDGET_PERIODS, CATEGORIES, isRecord, money, POLICY_DOCUMENT_LIMIT, validDate } from './dist/model.js';
 import { readEmail } from './email.mjs';
 import { handleCoverage } from './coverage.mjs';
 
@@ -184,6 +184,11 @@ export async function handleApi(req, res, storage, path, privacy) {
       return;
     }
     const budgetPeriod = /^\/api\/budgets\/([^/]+)$/.exec(path)?.[1];
+    if (Object.hasOwn(BUDGET_PERIODS, budgetPeriod) && req.method === 'DELETE') {
+      storage.deleteBudget(budgetPeriod);
+      res.writeHead(204).end();
+      return;
+    }
     if (Object.hasOwn(BUDGET_PERIODS, budgetPeriod) && req.method === 'PUT') {
       const bytes = await bodyBytes(req, 4096);
       let budget;
@@ -196,7 +201,11 @@ export async function handleApi(req, res, storage, path, privacy) {
       if (budget.limit === null && !Object.keys(budget.categories).length) {
         throw new ApiError(400, 'Enter at least one overall or category limit.');
       }
-      const saved = { limit: budget.limit, categories: budget.categories };
+      const categoryTotal = Object.values(budget.categories).reduce((total, amount) => total + amount, 0);
+      if (budget.limit !== null && categoryTotal > budget.limit) {
+        throw new ApiError(400, `The overall limit must be at least ${money(categoryTotal)} to cover your category limits.`);
+      }
+      const saved = { limit: budget.limit ?? categoryTotal, categories: budget.categories };
       if (budgetPeriod === 'custom') {
         const { from, through } = budget;
         if (!validDate(from) || !validDate(through) || through < from) {

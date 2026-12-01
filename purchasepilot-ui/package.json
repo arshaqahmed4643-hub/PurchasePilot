@@ -1,10 +1,10 @@
 {
   "name": "purchasepilot-ui",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "main": "desktop.mjs",
-  "description": "PurchasePilot purchase dashboard and receipt scanner",
+  "description": "Windows desktop app for receipts, budgets, returns, and warranties",
   "engines": {
     "node": ">=24"
   },
@@ -28,6 +28,7 @@
       "package.json"
     ],
     "nsis": {
+      "artifactName": "PurchasePilot-Setup-${version}-${arch}.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,

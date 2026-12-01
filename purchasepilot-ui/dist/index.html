@@ -78,6 +78,7 @@
 </section>
 <section id="budget-manager" class="panel settings-panel" hidden>
   <div class="coverage-heading"><h2>Budget limits</h2><button class="button secondary" type="button" id="budget-add" hidden>Add another budget</button></div>
+  <p id="budget-delete-error" class="form-error" role="alert" hidden></p>
   <div id="budget-limits"></div>
   <button class="button primary" type="button" id="budget-create" disabled>Create budget +</button>
 </section><section id="settings-panel" class="panel settings-panel" hidden>
@@ -174,9 +175,13 @@
         <label class="full">Time frame<select name="period" required></select></label>
         <label id="budget-start-label" hidden>Start date<input name="from" type="date" required></label>
         <label id="budget-end-label" hidden>End date<input name="through" type="date" required></label>
-        <label class="full">Overall limit ($, optional)<input name="limit" type="number" min="0.01" max="9999999.99" step="0.01"></label>
+        <label class="full">Budget type<select name="mode"><option value="overall">Overall</option><option value="categories">By category</option></select></label>
+        <label id="budget-overall-limit" class="full">Overall limit ($)<input name="limit" type="number" min="0.01" max="9999999.99" step="0.01" required></label>
       </div>
-      <details id="budget-options"><summary>Category limits (optional)</summary><div class="form-grid" id="budget-categories"></div></details>
+      <div id="budget-options" hidden>
+        <div class="form-grid" id="budget-categories"></div>
+        <div class="budget-calculated-limit"><label for="budget-derived-total">Overall limit</label><output id="budget-derived-total">$0.00</output></div>
+      </div>
       <p id="budget-error" class="form-error" role="alert" hidden></p>
     </div>
     <div class="dialog-actions"><button type="button" id="budget-cancel" class="button secondary">Cancel</button><button class="button primary" id="budget-save">Save budget</button></div>
