@@ -64,6 +64,7 @@ form.addEventListener('submit', async event => {
     const result = await response.json();
     if (result.challenge) {
       challenge = result.challenge;
+      $('mfa-remember').checked = false;
       password.value = code.value = '';
       $('account-title').textContent = 'Two-step verification';
       $('account-description').textContent = 'Enter the six-digit code from your authenticator app or use a recovery code.';
@@ -104,7 +105,7 @@ mfaForm.addEventListener('submit', async event => {
     const response = await fetch('/api/account/mfa/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ challenge, code: code.value }),
+      body: JSON.stringify({ challenge, code: code.value, remember: $('mfa-remember').checked }),
     });
     if (!response.ok) throw new Error((await response.json()).error);
     location.replace('/');
@@ -130,3 +131,5 @@ try {
 }
 submit.disabled = toggle.disabled = false;
 (registering ? form.elements.firstName : username).focus();
+document.documentElement.dataset.appReady = '';
+window.dispatchEvent(new Event('purchasepilot-ready'));

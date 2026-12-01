@@ -17,8 +17,9 @@ export function setupAccountMfa() {
 
   function setEnabled(value) {
     enabled = value;
+    if (value) get('settings-email').value = '';
     get('mfa-status').textContent = value
-      ? 'On. A code is required each time you sign in.'
+      ? 'On. You can stay signed in for 7 days on a trusted device. Sensitive actions require recent verification.'
       : 'Add a six-digit authenticator code to sign-in.';
     open.textContent = value ? 'Turn off two-step verification' : 'Set up authenticator';
   }

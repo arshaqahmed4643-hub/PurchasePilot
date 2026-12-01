@@ -1,5 +1,23 @@
 export const STORAGE_KEY = 'purchasepilot.receipts.v1';
 export const CATEGORIES = ['Electronics', 'Clothing', 'Home', 'Groceries', 'Food', 'Health', 'Other'];
+export const CATEGORY_COLORS = {
+  Electronics: '#007e76',
+  Clothing: '#7753a5',
+  Home: '#2c6b9f',
+  Groceries: '#508440',
+  Food: '#b85038',
+  Health: '#ad7619',
+  Other: '#697585',
+};
+export const BUDGET_PERIODS = {
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: '3 months',
+  semiannual: '6 months',
+  annual: '1 year',
+  custom: 'Custom',
+};
 export const POLICY_DOCUMENT_LIMIT = 20 * 1024 * 1024;
 
 export function today() {
@@ -53,6 +71,7 @@ export function validatePurchase(data) {
 export function isRecord(p) {
   return p && typeof p.id === 'string' && typeof p.item === 'string' && typeof p.store === 'string' && Number.isSafeInteger(p.cents) && p.cents > 0 && validDate(p.date) && CATEGORIES.includes(p.category) && (!p.returnBy || validDate(p.returnBy)) && (!p.warrantyEnd || validDate(p.warrantyEnd)) && typeof p.notes === 'string' && typeof p.payment === 'string' && typeof p.returned === 'boolean' &&
     (p.refundStatus === undefined || (p.returned && ['pending', 'received'].includes(p.refundStatus))) &&
+    (p.countTowardsBudget === undefined || typeof p.countTowardsBudget === 'boolean') &&
     (p.addedAt === undefined || (typeof p.addedAt === 'string' &&
       Number.isFinite(Date.parse(p.addedAt)) && new Date(p.addedAt).toISOString() === p.addedAt)) &&
     (p.policyDocumentIds === undefined || (Array.isArray(p.policyDocumentIds) &&

@@ -37,8 +37,8 @@ function staticFile(pathname) {
   return target.startsWith(root + sep) ? target : null;
 }
 
-export async function startServer({ port = Number(process.env.PORT || 4173), dataDir = process.env.PURCHASEPILOT_DATA_DIR || defaultDataDirectory } = {}) {
-  const accounts = openAccounts(dataDir);
+export async function startServer({ port = Number(process.env.PORT || 4173), dataDir = process.env.PURCHASEPILOT_DATA_DIR || defaultDataDirectory, deviceStorage } = {}) {
+  const accounts = openAccounts(dataDir, deviceStorage);
   const server = http.createServer(async (req, res) => {
     const host = req.headers.host;
     const activePort = server.address().port;
@@ -64,7 +64,18 @@ export async function startServer({ port = Number(process.env.PORT || 4173), dat
           json(res, 401, { error: 'Sign in to continue.' });
           return;
         }
-        await handleApi(req, res, accounts.storageFor(account), pathname);
+        const libraryRead = req.method === 'GET' && (pathname === '/api/receipts' ||
+          /^\/api\/receipts\/[^/]+\/(?:image|email)$/.test(pathname));
+        const libraryDelete = req.method === 'DELETE' && /^\/api\/receipts\/[^/]+\/unlinked$/.test(pathname);
+        const sensitive = pathname === '/api/purchases/export' || pathname.startsWith('/api/purchases/private/') ||
+          /^\/api\/(?:policy-documents\/[^/]+\/pdf|coverage\/[^/]+\/file)$/.test(pathname);
+        const verified = () => accounts.sensitiveAccess(req, account);
+        const libraryVerified = () => accounts.sensitiveAccess(req, account, 'library');
+        if ((sensitive && !verified()) || ((libraryRead || libraryDelete) && !libraryVerified())) {
+          json(res, 403, { error: 'Verify your identity to access this information.' });
+          return;
+        }
+        await handleApi(req, res, accounts.storageFor(account), pathname, { summaries: accounts.hasMfa(account), verified, libraryVerified });
         return;
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') {

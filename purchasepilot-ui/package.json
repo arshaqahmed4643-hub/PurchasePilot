@@ -13,6 +13,7 @@
     "dev": "node server.mjs",
     "desktop": "electron .",
     "package:win": "electron-builder --win portable --x64",
+    "package:win:installer": "electron-builder --win nsis --x64",
     "check": "node --check dist/app.js && node --check dist/login.js && node --check dist/account-session.js && node --check accounts.mjs && node --check dist/model.js && node --check dist/receipt-library.js && node --check dist/receipt-ocr.js && node --check dist/policy-documents.js && node --check server.mjs && node --check storage.mjs && node --check api.mjs && node --check desktop.mjs"
   },
   "build": {
@@ -26,8 +27,20 @@
       "*.mjs",
       "package.json"
     ],
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "dist/purchasepilot.ico",
+      "uninstallerIcon": "dist/purchasepilot.ico",
+      "include": "build/installer.nsh"
+    },
     "win": {
-      "signAndEditExecutable": false
+      "icon": "dist/purchasepilot.ico",
+      "signExecutable": false
     }
   },
   "dependencies": {

@@ -1,5 +1,5 @@
 import { POLICY_DOCUMENT_LIMIT } from './model.js';
-import { fetchAccountData } from './account-session.js';
+import { downloadSensitive, fetchAccountData, requireSensitiveAccess } from './account-session.js';
 
 export function setupPolicyDocuments(make) {
   const get = id => document.getElementById(id);
@@ -16,7 +16,10 @@ export function setupPolicyDocuments(make) {
   let loadFailed = false;
   let refreshVersion = 0;
 
-  function openPolicy(entry) {
+  download.addEventListener('click', downloadSensitive);
+
+  async function openPolicy(entry) {
+    if (!await requireSensitiveAccess()) return;
     const url = `/api/policy-documents/${encodeURIComponent(entry.id)}/pdf`;
     get('policy-dialog-title').textContent = entry.name;
     frame.src = url;
