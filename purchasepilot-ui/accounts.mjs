@@ -10,10 +10,12 @@ import { authenticatorSetup, decryptSecret, encryptSecret, matchingStep, recover
 const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const sessionLifetime = 12 * 60 * 60 * 1000;
-const rememberedSeconds = 7 * 24 * 60 * 60;
+// Chromium caps persistent cookies at 400 days. Renew on the next app launch.
+const rememberedSeconds = 400 * 24 * 60 * 60;
 const tokenDigest = token => createHash('sha256').update(token).digest('hex');
 const cookieName = 'pp_session';
 const cookieOptions = 'Path=/; HttpOnly; SameSite=Strict';
+const rememberedCookie = token => `${cookieName}=${token}; ${cookieOptions}; Max-Age=${rememberedSeconds}`;
 const anonymousSalt = randomBytes(16);
 const anonymousHash = randomBytes(64);
 const mfaLifetime = 5 * 60 * 1000;
@@ -226,11 +228,12 @@ export function openAccounts(dataDir, deviceStorage) {
     if (current(req)?.id !== session.id) throw new ApiError(401, 'Sign in to continue.');
     if (!key) throw new ApiError(403, 'The password is incorrect.');
     const token = sessionToken(req);
+    const remembered = !sessions.has(token);
     if (path === '/api/account/mfa/disable') {
       verifyMfa(account, config => decryptSecret(config.secret, key, account.id), data.code, { disable: true });
       enrollments.delete(token);
       revokeOtherSignIns(req, account);
-      json(res, 200, { enabled: false });
+      await startSession(req, res, account, { remembered, details: { enabled: false } });
       return;
     }
     if (readMfa.get(account.id)) throw new ApiError(409, 'Two-step verification is already on.');
@@ -257,8 +260,11 @@ export function openAccounts(dataDir, deviceStorage) {
     }
     enrollments.delete(token);
     revokeOtherSignIns(req, account);
-    sessionSecrets.set(tokenDigest(token), enrollment.secret);
-    json(res, 200, { enabled: true, recoveryCodes: codes });
+    await startSession(req, res, account, {
+      remembered,
+      mfa: { secret: enrollment.secret, configSecret: secret },
+      details: { enabled: true, recoveryCodes: codes },
+    });
   }
 
   function current(req) {
@@ -289,7 +295,7 @@ export function openAccounts(dataDir, deviceStorage) {
     if (token) db.prepare('DELETE FROM remembered_sessions WHERE digest = ?').run(tokenDigest(token));
   }
 
-  async function startSession(req, res, account, remembered = false, mfa) {
+  async function startSession(req, res, account, { remembered = false, mfa, details } = {}) {
     clearExpiredSessions();
     const token = randomBytes(32).toString('hex');
     const digest = tokenDigest(token);
@@ -312,18 +318,17 @@ export function openAccounts(dataDir, deviceStorage) {
       if (!protectedSecret) sessionSecrets.set(digest, mfa.secret);
       grantVerification(token, account.id);
     }
-    let options = cookieOptions;
     if (remembered) {
       for (const expired of db.prepare('DELETE FROM remembered_sessions WHERE expires <= ? RETURNING digest').all(Date.now())) {
         sessionSecrets.delete(expired.digest);
       }
       db.prepare('INSERT INTO remembered_sessions (digest, account_id, expires, device_secret) VALUES (?, ?, ?, ?)')
         .run(digest, account.id, Date.now() + rememberedSeconds * 1000, protectedSecret);
-      options += '; Max-Age=' + rememberedSeconds;
     } else {
       sessions.set(token, { id: account.id, username: account.username, expires: Date.now() + sessionLifetime });
     }
-    json(res, 200, { username: account.username }, { 'Set-Cookie': `${cookieName}=${token}; ${options}` });
+    const cookie = remembered ? rememberedCookie(token) : `${cookieName}=${token}; ${cookieOptions}`;
+    json(res, 200, { username: account.username, ...details }, { 'Set-Cookie': cookie });
   }
 
   async function stepUpSecret(req, account) {
@@ -379,9 +384,20 @@ export function openAccounts(dataDir, deviceStorage) {
     }
     if (req.method === 'GET' && path === '/api/account/session') {
       const account = current(req);
-      if (!account) json(res, 401, { error: 'Sign in to continue.' });
-      else json(res, 200, { username: account.username, email: hasMfa(account) ? null : profile.get(account.id).email,
-        importLegacy: account.id === 1, mfaEnabled: hasMfa(account) });
+      if (!account) {
+        json(res, 401, { error: 'Sign in to continue.' });
+        return;
+      }
+      const headers = {};
+      const token = sessionToken(req);
+      if (!sessions.has(token)) {
+        db.prepare('UPDATE remembered_sessions SET expires = ? WHERE digest = ?')
+          .run(Date.now() + rememberedSeconds * 1000, tokenDigest(token));
+        headers['Set-Cookie'] = rememberedCookie(token);
+      }
+      const mfaEnabled = hasMfa(account);
+      json(res, 200, { username: account.username, email: mfaEnabled ? null : profile.get(account.id).email,
+        importLegacy: account.id === 1, mfaEnabled }, headers);
       return;
     }
     if (req.method === 'GET' && path === '/api/account/email') {
@@ -438,8 +454,9 @@ export function openAccounts(dataDir, deviceStorage) {
         const secretFor = config => decryptSecret(config.secret, challenge.key, challenge.account.id);
         const config = verifyMfa(challenge.account, secretFor, data.code);
         challenges.delete(data.challenge);
-        await startSession(req, res, challenge.account, data.remember === true, {
-          secret: secretFor(config), configSecret: Buffer.from(config.secret),
+        await startSession(req, res, challenge.account, {
+          remembered: data.remember === true,
+          mfa: { secret: secretFor(config), configSecret: Buffer.from(config.secret) },
         });
         return;
       }
@@ -530,7 +547,7 @@ export function openAccounts(dataDir, deviceStorage) {
           const result = add.run(username, salt, hash, firstName, lastName, email);
           if (!result.changes) throw new ApiError(409, emailOwner.get(email) ?
             'That email address is already in use.' : 'That username is already in use.');
-          await startSession(req, res, { id: Number(result.lastInsertRowid), username });
+          await startSession(req, res, { id: Number(result.lastInsertRowid), username }, { remembered: data.remember === true });
         } else {
           const account = find.get(identifier, identifier);
           const key = await passwordKey(password, account);
@@ -543,7 +560,7 @@ export function openAccounts(dataDir, deviceStorage) {
             json(res, 200, { challenge });
             return;
           }
-          await startSession(req, res, account);
+          await startSession(req, res, account, { remembered: data.remember === true });
         }
       } finally {
         activePasswordChecks--;
