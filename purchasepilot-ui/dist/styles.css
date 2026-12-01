@@ -132,13 +132,16 @@
 :root[data-section="budgets"], .nav-link[data-view="budgets"] { --accent: #426c37; --accent-hover: #32522a; --accent-soft: #eef5e9; --accent-border: #d5e4cd; }
 #budget-summary { margin: 8px 0 12px; font-size: 13px; }
 #budget-summary p { margin: 5px 0; }
+.budget-overview-chart { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 80px; }
+.budget-category-heading { font-size: 13px; }
 .budget-ring { width: 116px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; }
 .budget-ring strong { display: grid; place-items: center; width: 74%; aspect-ratio: 1; background: white; border-radius: 50%; }
 .budget-breakdown { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 #budget-options { margin-top: 16px; }
-#budget-options summary { cursor: pointer; font-size: 13px; margin-bottom: 12px; }
+.budget-calculated-limit { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: #eef5e9; font-size: 13px; font-weight: 650; }
 .budget-plan { padding: 16px 0; border-top: 1px solid #dce6df; }
 .budget-plan-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.budget-plan-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .budget-plan h3 { margin: 0 0 4px; font-size: 16px; }
 .budget-plan-heading p { margin: 0; }
 .budget-plan-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 12px; }

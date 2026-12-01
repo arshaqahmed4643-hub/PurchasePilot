@@ -35,8 +35,9 @@ export function periodSpending(purchases, period, now = new Date(), budget = {})
 }
 
 function limitsFor(budget) {
+  const overall = budget.limit ?? Object.values(budget.categories).reduce((sum, cents) => sum + cents, 0);
   return [
-    ...(budget.limit ? [{ name: 'Overall', limit: budget.limit }] : []),
+    ...(overall ? [{ name: 'Overall', limit: overall }] : []),
     ...CATEGORIES.filter(name => budget.categories[name]).map(name => ({ name, limit: budget.categories[name] })),
   ];
 }
@@ -105,23 +106,50 @@ export function setupBudgets(getPurchases) {
   const view = get('budget-view');
   const form = get('budget-form');
   const period = form.elements.period;
+  const mode = form.elements.mode;
+  const overallInput = form.elements.limit;
+  const categoryOptions = get('budget-options');
   const dialog = get('budget-dialog');
   const summary = get('budget-summary');
   const alerts = get('budget-alerts');
   const error = get('budget-error');
+  const deleteError = get('budget-delete-error');
   const create = get('budget-create');
   const add = get('budget-add');
   const save = get('budget-save');
   const cancel = get('budget-cancel');
   let saved;
   let saving = false;
+  let deleting = false;
 
-  for (const category of CATEGORIES) {
+  const categoryInputs = CATEGORIES.map(category => {
     const label = text('label', category + ' ($)');
-    const input = form.elements.limit.cloneNode();
+    const input = overallInput.cloneNode();
     input.name = category;
+    input.required = false;
     label.append(input);
     get('budget-categories').append(label);
+    return input;
+  });
+
+  function categoryLimits() {
+    return Object.fromEntries(categoryInputs.filter(input => input.value)
+      .map(input => [input.name, centsFromInput(input.value)]));
+  }
+
+  function updateCategoryTotal() {
+    const values = Object.values(categoryLimits());
+    get('budget-derived-total').value = values.every(Number.isFinite)
+      ? money(values.reduce((sum, cents) => sum + cents, 0))
+      : '—';
+  }
+
+  function updateBudgetType() {
+    const byCategory = mode.value === 'categories';
+    get('budget-overall-limit').hidden = overallInput.disabled = byCategory;
+    categoryOptions.hidden = !byCategory;
+    for (const input of categoryInputs) input.disabled = !byCategory;
+    if (byCategory) updateCategoryTotal();
   }
 
   function updateDates() {
@@ -131,6 +159,7 @@ export function setupBudgets(getPurchases) {
   }
 
   function openEditor(key) {
+    if (deleting) return;
     const budget = saved[key];
     const available = Object.entries(BUDGET_PERIODS).filter(([name]) =>
       key ? name === key : !saved[name] || !limitsFor(saved[name]).length);
@@ -139,25 +168,42 @@ export function setupBudgets(getPurchases) {
     period.replaceChildren(...available.map(([name, label]) => new Option(label, name, name === 'monthly', name === 'monthly')));
     error.hidden = true;
     get('budget-dialog-title').textContent = budget ? 'Edit budget' : 'Create budget';
-    get('budget-options').open = Boolean(budget && Object.keys(budget.categories).length);
     if (budget) {
-      if (budget.limit) form.elements.limit.value = (budget.limit / 100).toFixed(2);
+      if (Object.keys(budget.categories).length) mode.value = 'categories';
+      if (budget.limit) overallInput.value = (budget.limit / 100).toFixed(2);
       for (const [name, amount] of Object.entries(budget.categories)) form.elements.namedItem(name).value = (amount / 100).toFixed(2);
       form.elements.from.value = budget.from || '';
       form.elements.through.value = budget.through || '';
     }
     updateDates();
+    updateBudgetType();
     dialog.showModal();
   }
 
-  function renderManager(choices) {
+  async function removeBudget(key, button) {
+    if (deleting || !window.confirm('Delete the ' + BUDGET_PERIODS[key] + ' budget and its limits? Your purchases will stay in your history.')) return;
+    deleting = button.disabled = true;
+    deleteError.hidden = true;
+    try {
+      const response = await fetchAccountData('/api/budgets/' + key, { method: 'DELETE' });
+      if (!response.ok) throw new Error();
+      delete saved[key];
+      render();
+      (add.hidden ? create : add).focus();
+    } catch {
+      deleteError.textContent = 'Could not delete the budget. Try again.';
+      deleteError.hidden = false;
+    } finally {
+      deleting = button.disabled = false;
+    }
+  }
+
+  function renderManager(plans) {
     const manager = get('budget-limits');
     manager.replaceChildren();
-    const plans = [...new Set(choices.map(choice => choice.period))];
-    create.hidden = plans.length > 0;
-    add.hidden = plans.length === 0 || plans.length === Object.keys(BUDGET_PERIODS).length;
-    for (const key of plans) {
-      const limits = choices.filter(choice => choice.period === key);
+    create.hidden = plans.size > 0;
+    add.hidden = plans.size === 0 || plans.size === Object.keys(BUDGET_PERIODS).length;
+    for (const [key, limits] of plans) {
       const title = BUDGET_PERIODS[key];
       const row = text('article', '', 'budget-plan');
       const heading = text('div', '', 'budget-plan-heading');
@@ -167,7 +213,13 @@ export function setupBudgets(getPurchases) {
       edit.type = 'button';
       edit.setAttribute('aria-label', 'Edit ' + title + ' budget');
       edit.addEventListener('click', () => openEditor(key));
-      heading.append(labels, edit);
+      const remove = text('button', 'Delete', 'button danger');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Delete ' + title + ' budget');
+      remove.addEventListener('click', () => removeBudget(key, remove));
+      const actions = text('div', '', 'budget-plan-actions');
+      actions.append(edit, remove);
+      heading.append(labels, actions);
       const charts = text('div', '', 'budget-plan-charts');
       for (const choice of limits) {
         const card = text('div', '', 'budget-limit-chart');
@@ -182,7 +234,12 @@ export function setupBudgets(getPurchases) {
   function render() {
     if (!saved) return;
     const choices = budgetProgress(saved, getPurchases());
-    renderManager(choices);
+    const plans = new Map();
+    for (const choice of choices) {
+      if (!plans.has(choice.period)) plans.set(choice.period, []);
+      plans.get(choice.period).push(choice);
+    }
+    renderManager(plans);
     const overages = choices.filter(choice => choice.active && choice.spent > choice.limit)
       .map(choice => choice.title + ' · ' + choice.name + ' is ' + money(choice.spent - choice.limit) + ' over budget.');
     if (overages.join('\n') !== alerts.dataset.messages) {
@@ -195,23 +252,40 @@ export function setupBudgets(getPurchases) {
       }
     }
     const previous = view.value;
-    view.replaceChildren(...choices.map(choice => new Option(choice.title + ' · ' + choice.name, choice.key)));
-    const selected = choices.find(choice => choice.key === previous) ||
-      choices.find(choice => choice.active && choice.period === 'monthly') ||
-      choices.find(choice => choice.active) || choices[0];
-    view.hidden = choices.length < 2;
+    const overallBudgets = choices.filter(choice => choice.name === 'Overall');
+    view.replaceChildren(...overallBudgets.map(budget => new Option(budget.title, budget.period)));
+    const selected = overallBudgets.find(budget => budget.period === previous) ||
+      overallBudgets.find(budget => budget.active && budget.period === 'monthly') ||
+      overallBudgets.find(budget => budget.active) || overallBudgets[0];
+    view.hidden = overallBudgets.length < 2;
     if (!selected) {
       summary.replaceChildren(text('p', 'Create a budget to track it here.'));
       return;
     }
-    view.value = selected.key;
-    summary.replaceChildren(text('p', (view.hidden ? view.selectedOptions[0].textContent + ' · ' : '') + rangeLabel(selected)));
-    summary.append(progressChart(selected));
+    view.value = selected.period;
+    summary.replaceChildren(text('p', (view.hidden ? selected.title + ' · ' : '') + rangeLabel(selected)));
+    const chartRow = text('div', '', 'budget-overview-chart');
+    chartRow.append(progressChart(selected));
+    summary.append(chartRow);
+    const categoryLimits = plans.get(selected.period).filter(choice => choice.name !== 'Overall');
+    if (categoryLimits.length) {
+      const list = text('ul', '', 'budget-legend');
+      for (const { name, spent, limit } of categoryLimits) {
+        const item = text('li', name + ' ' + money(spent) + ' of ' + money(limit), spent > limit ? 'budget-over-limit' : '');
+        item.style.setProperty('--category-color', CATEGORY_COLORS[name]);
+        list.append(item);
+      }
+      const key = document.createElement('div');
+      key.append(text('h3', 'Category limits', 'budget-category-heading'), list);
+      chartRow.append(key);
+    }
   }
 
   create.addEventListener('click', () => openEditor());
   add.addEventListener('click', () => openEditor());
   period.addEventListener('change', updateDates);
+  mode.addEventListener('change', updateBudgetType);
+  categoryOptions.addEventListener('input', updateCategoryTotal);
   view.addEventListener('change', render);
   window.addEventListener('focus', render);
   cancel.addEventListener('click', () => dialog.close());
@@ -220,14 +294,11 @@ export function setupBudgets(getPurchases) {
     event.preventDefault();
     if (saving) return;
     const key = period.value;
-    period.disabled = saving = save.disabled = cancel.disabled = true;
+    const byCategory = mode.value === 'categories';
+    period.disabled = mode.disabled = saving = save.disabled = cancel.disabled = true;
     error.hidden = true;
-    const categories = {};
-    for (const name of CATEGORIES) {
-      const value = form.elements.namedItem(name).value;
-      if (value) categories[name] = centsFromInput(value);
-    }
-    const limit = form.elements.limit.value ? centsFromInput(form.elements.limit.value) : null;
+    const categories = byCategory ? categoryLimits() : {};
+    const limit = byCategory ? null : centsFromInput(overallInput.value);
     const dates = key === 'custom' ? { from: form.elements.from.value, through: form.elements.through.value } : {};
     try {
       const response = await fetchAccountData('/api/budgets/' + key, { method: 'PUT',
@@ -241,7 +312,7 @@ export function setupBudgets(getPurchases) {
       error.hidden = false;
       error.textContent = failure.message || 'Could not save the budget.';
     } finally {
-      period.disabled = saving = save.disabled = cancel.disabled = false;
+      period.disabled = mode.disabled = saving = save.disabled = cancel.disabled = false;
     }
   });
   return { render, async load() {

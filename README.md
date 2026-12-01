@@ -1,67 +1,25 @@
 # PurchasePilot
-## An AI-Powered Purchase and Protection Assistant
-EGR 404 — Building Tools with Generative AI
 
-## Team Members and Proposed Responsibilities
-- Arshaq Ahmed: Receipt extraction, purchase database, and spending dashboard.
-- Nate Masse: Return and warranty tracking, policy-document retrieval, and AI purchase assistant.
-- Both members: Integration, testing, documentation, and final demonstration.
+PurchasePilot is a Windows desktop app for saving receipts, tracking spending, and keeping up with returns and warranties.
 
-## Project Description
-Purchase information is often scattered across receipts, order emails, warranty documents, and credit-card benefit guides. This makes it difficult to track spending, find purchase records, and understand available options when a product breaks or needs to be returned.
+## Download for Windows
 
-PurchasePilot will organize these records in a web application. Generative AI will extract purchase details from uploaded documents and answer questions using relevant purchase records and policy passages.
+1. Sign in to GitHub with an account that has access to this repository.
+2. Open the [PurchasePilot 0.1.1 Windows preview](https://github.com/arshaqahmed4643-hub/PurchasePilot/releases/tag/v0.1.1-windows-preview).
+3. Under **Assets**, select **PurchasePilot-Setup-0.1.1-x64.exe**. Run the installer, then open **PurchasePilot** from the Start menu and create an account or sign in.
 
-### Planned Core Features
-- Upload receipt images, PDFs, and saved order confirmations.
-- Extract merchant names, purchase dates, items, and prices into editable records.
-- Display spending summaries by category.
-- Track documented return deadlines and warranty expiration dates.
-- Record refund status manually.
-- Answer questions about purchases, warranties, and selected credit-card protections with references to uploaded documents.
+The installer is for 64-bit Windows PCs with an Intel or AMD processor. To update an existing installation, close PurchasePilot and run the new installer. Your local account and saved data stay on the device.
 
-For example, a user could upload a laptop receipt and relevant policies, then ask: "My laptop broke. What options might I have?" The assistant will explain potentially applicable protections and next steps, identifying missing information without guaranteeing coverage.
+## What it does
 
-Ordinary application code will calculate spending totals and deadlines. AI processing results will be saved to reduce repeated API calls.
+- **Capture receipts.** Scan with your camera and optional auto-crop, upload a receipt image, or import a saved confirmation email (.eml). Review the suggested purchase details before saving.
+- **Manage purchases.** Browse the Receipt Library, edit purchase history, and search or filter your records.
+- **Track spending.** See spending by category and over time. Set an overall budget or category limits with a calculated total, and get alerts on Overview when spending exceeds a budget.
+- **Track returns and coverage.** View upcoming return and warranty dates, record refund status, and import separate warranty or protection-plan files. Save policy PDFs for reference.
+- **Protect account access.** Accounts and records are stored locally. Optional authenticator-based two-step verification protects sign-in and access to saved receipts.
 
-## Planned Resources
-### Tools and Frameworks
-- Python for application logic.
-- Flask for the web application.
-- SQLite for storing purchase records.
-- OpenAI API for receipt extraction and document-grounded responses.
-- API integration and prompt-design techniques practiced in class labs.
+## Development
 
-### Open-Source Repositories
-- Flask: https://github.com/pallets/flask
-- OpenAI Python SDK: https://github.com/openai/openai-python
+See the [app development guide](purchasepilot-ui/README.md) for source setup and Windows build commands. PurchasePilot uses Electron, Node.js, and SQLite.
 
-### Data Sources
-- At least 20 voluntarily provided, redacted receipts or order confirmations.
-- A small collection of retailer return policies, manufacturer warranties, and credit-card benefit guides.
-- Manually checked purchase details and policy answers for evaluation.
-
-## Planned Deliverables
-- A working web application prototype.
-- A live demonstration covering receipt upload, purchase tracking, and policy questions.
-- Source code in this repository.
-- Setup instructions and user documentation.
-- Evaluation results covering extraction accuracy, policy-answer correctness, citation accuracy, processing time, and API cost.
-
-## Proposed Milestones
-Milestones are relative to proposal approval and will be adjusted to the course schedule.
-
-1. Week 1: Set up the database, interface, and test documents.
-2. Week 2: Implement receipt extraction and the spending dashboard.
-3. Week 3: Implement policy retrieval and return/warranty deadline tracking.
-4. Week 4: Complete integration, evaluation, documentation, and demonstration preparation.
-
-## Future Expansion
-Potential extensions include automatic refund matching, small-business equipment and asset management, email synchronization, and integrations with banking or financial applications.
-
-## Project Status
-Proposal and planning stage. The features above describe the intended prototype and are not yet implemented.
-
-## Current UI prototype (November 2026)
-
-The [PurchasePilot app](purchasepilot-ui/README.md) supports manual purchase entry, receipt photo capture and upload, on-device text recognition, spending summaries, return deadlines, and warranty reminders. The implementation uses a JavaScript interface, Node.js, and local SQLite storage. See the app README for Windows desktop build and browser development instructions. The document-grounded purchase assistant remains planned work.
+Built by Arshaq Ahmed and Nate Masse for EGR 404, Building Tools with Generative AI.
