@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { handleApi } from './api.mjs';
-import { openStorage } from './storage.mjs';
+import { handleApi, json } from './api.mjs';
+import { openAccounts } from './accounts.mjs';
 
 const root = resolve(fileURLToPath(new URL('./dist/', import.meta.url)));
 const modules = fileURLToPath(new URL('./node_modules/', import.meta.url));
@@ -38,7 +38,7 @@ function staticFile(pathname) {
 }
 
 export async function startServer({ port = Number(process.env.PORT || 4173), dataDir = process.env.PURCHASEPILOT_DATA_DIR || defaultDataDirectory } = {}) {
-  const storage = openStorage(dataDir);
+  const accounts = openAccounts(dataDir);
   const server = http.createServer(async (req, res) => {
     const host = req.headers.host;
     const activePort = server.address().port;
@@ -53,15 +53,34 @@ export async function startServer({ port = Number(process.env.PORT || 4173), dat
     }
     try {
       const pathname = decodeURIComponent(new URL(req.url, `http://${host}`).pathname);
+      if (pathname.startsWith('/api/account/')) {
+        await accounts.auth(req, res, pathname);
+        return;
+      }
+      const account = accounts.current(req);
       if (pathname.startsWith('/api/')) {
-        await handleApi(req, res, storage, pathname);
+        const expected = req.headers['x-purchasepilot-account'];
+        if (!account || (expected && expected !== account.username)) {
+          json(res, 401, { error: 'Sign in to continue.' });
+          return;
+        }
+        await handleApi(req, res, accounts.storageFor(account), pathname);
         return;
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.writeHead(405, { Allow: 'GET, HEAD' }).end('Method not allowed');
         return;
       }
-      const target = staticFile(pathname);
+      if ((pathname === '/' || pathname === '/index.html') && !account) {
+        res.writeHead(302, { Location: '/login' }).end();
+        return;
+      }
+      const isLogin = pathname === '/login' || pathname === '/login.html';
+      if (isLogin && account) {
+        res.writeHead(302, { Location: '/' }).end();
+        return;
+      }
+      const target = staticFile(isLogin ? '/login.html' : pathname);
       if (!target) {
         res.writeHead(404).end('Not found');
         return;
@@ -77,10 +96,10 @@ export async function startServer({ port = Number(process.env.PORT || 4173), dat
     server.listen(port, '127.0.0.1');
     await once(server, 'listening');
   } catch (error) {
-    storage.close();
+    accounts.close();
     throw error;
   }
-  server.once('close', () => storage.close());
+  server.once('close', () => accounts.close());
   return server;
 }
 

@@ -1,0 +1,63 @@
+import { today, validDate } from './model.js';
+
+const monthNames = 'January February March April May June July August September October November December'.split(' ');
+const monthPattern = monthNames.flatMap(name => [name, name.slice(0, 3)]).concat('Sept').join('|');
+const dayPattern = String.raw`\d{1,2}(?:st|nd|rd|th)?`;
+const dates = new RegExp([
+  String.raw`\b(?<isoYear>20\d{2})(?<isoSep>[-/])(?<isoMonth>\d{1,2})\k<isoSep>(?<isoDay>\d{1,2})\b`,
+  String.raw`(?<![\w/.-])(?<first>\d{1,2})(?<sep>[/.-])(?<second>\d{1,2})\k<sep>(?<year>20\d{2}|\d{2})(?![\w/.-])`,
+  String.raw`\b(?<month>${monthPattern})\.?\s+(?<day>${dayPattern}),?\s+(?<monthYear>20\d{2})\b`,
+  String.raw`\b(?<dayFirst>${dayPattern})[\s-]+(?<namedMonth>${monthPattern})\.?(?:,\s*|[\s-]+)(?<dayYear>20\d{2})\b`,
+].join('|'), 'gi');
+
+const purchaseLabel = /\b(?:(?:order|purchase|transaction|sale|receipt|invoice)\s+date|date\s+(?:ordered|purchased)|(?:placed|purchased|ordered)\s+on)\b/gi;
+const otherDate = /\b(?:ship(?:ping|s|ped|ment)?|deliver(?:y|ed|s)?|arriv(?:al|es|ing)|estimated|expected|return(?:s|ed)?|refund(?:ed)?|warrant(?:y|ies)|expir(?:es|ation|y)|valid\s+(?:through|until)|copyright)\b/i;
+const splitDateLabel = /(?:\b(?:date|by|until|through)|[:|])\s*[:|]?\s*$/i;
+const datePrefix = /^[\s:|=–—-]*(?:(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?),?\s+)?$/i;
+
+function dateValue({ groups }) {
+  const name = groups.month || groups.namedMonth;
+  const year = groups.isoYear || groups.monthYear || groups.dayYear || groups.year.padStart(4, '20');
+  // Prefer month/day for ambiguous numeric dates, consistent with existing imports.
+  const dayFirst = Number(groups.first) > 12;
+  const month = groups.isoMonth || (name && monthNames.findIndex(value =>
+    value.slice(0, 3).toLowerCase() === name.slice(0, 3).toLowerCase()) + 1) ||
+    (dayFirst ? groups.second : groups.first);
+  const day = groups.isoDay || groups.day || groups.dayFirst || (dayFirst ? groups.first : groups.second);
+  return [year, month, Number.parseInt(day, 10)].map(value => String(value).padStart(2, '0')).join('-');
+}
+
+export function leadingDate(text) {
+  const match = text.matchAll(dates).next().value;
+  if (!match || !datePrefix.test(text.slice(0, match.index))) return;
+  const value = dateValue(match);
+  if (validDate(value)) return value;
+}
+
+export function purchaseDate(...sources) {
+  const labeled = new Set();
+  const fallback = new Set();
+  const currentDate = today();
+  for (const source of sources) {
+    const lines = source.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    for (const [index, line] of lines.entries()) {
+      for (const label of line.matchAll(purchaseLabel)) {
+        const afterLabel = line.slice(label.index + label[0].length);
+        const context = datePrefix.test(afterLabel) ? afterLabel + ' ' + (lines[index + 1] || '') : afterLabel;
+        const match = context.matchAll(dates).next().value;
+        if (match && datePrefix.test(context.slice(0, match.index))) {
+          const value = dateValue(match);
+          if (validDate(value) && value <= currentDate) labeled.add(value);
+        }
+      }
+      const previousLine = lines[index - 1] || '';
+      if (otherDate.test(line) || (otherDate.test(previousLine) && splitDateLabel.test(previousLine))) continue;
+      for (const match of line.matchAll(dates)) {
+        const value = dateValue(match);
+        if (validDate(value) && value <= currentDate) fallback.add(value);
+      }
+    }
+  }
+  const candidates = labeled.size ? labeled : fallback;
+  if (candidates.size === 1) return candidates.values().next().value;
+}

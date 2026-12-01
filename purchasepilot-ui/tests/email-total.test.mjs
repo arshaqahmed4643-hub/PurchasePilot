@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readEmail } from '../email.mjs';
+import { receiptFields } from '../dist/receipt-ocr.js';
+
+function confirmation(plain, html) {
+  return Buffer.from([
+    'From: Example Store <orders@example.test>', 'Subject: Order confirmation',
+    'MIME-Version: 1.0', 'Content-Type: multipart/alternative; boundary=sep', '',
+    '--sep', 'Content-Type: text/plain', '', plain,
+    '--sep', 'Content-Type: text/html', '', html, '--sep--',
+  ].join('\r\n'));
+}
+
+test('finds an HTML order total when the plain-text alternative only lists item prices', async () => {
+  const email = confirmation('Quantity 1 | Price USD 1.99',
+    '<table><tr><td>Order Subtotal</td><td>USD 1.99</td></tr><tr><td>Taxes</td><td>USD 0.14</td></tr>' +
+    '<tr><td>Order Total</td><td>USD 2.13</td></tr></table>');
+  assert.equal((await readEmail(email)).amount, '2.13');
+});
+
+test('leaves the total open for review when explicit order totals conflict', async () => {
+  assert.equal((await readEmail(confirmation('Order total $20.00', '<p>Order total $22.00</p>'))).amount, undefined);
+});
+
+test('does not promote an item price, subtotal or tax into the purchase total', async () => {
+  assert.equal((await readEmail(confirmation('Price $10.00\nSubtotal $10.00\nTax total $1.00', ''))).amount, undefined);
+});
+
+test('finds the labeled purchase date in an HTML table before considering other dates', async () => {
+  const email = confirmation('Delivered on 3/10/2025',
+    '<table><tr><td>Delivery date</td><td>March 10, 2025</td></tr>' +
+    '<tr><td>Date purchased:</td><td>Friday, March 7, 2025</td></tr></table>');
+  assert.equal((await readEmail(email)).date, '2025-03-07');
+});
+
+test('ignores delivery and warranty dates and leaves conflicting purchase dates blank', async () => {
+  assert.equal((await readEmail(confirmation('Warranty expires on 2025-11-07\nDelivered on March 10, 2025', ''))).date, undefined);
+  const delivery = confirmation('', '<table><tr><td>Delivery date</td><td>March 10, 2025</td></tr></table>');
+  assert.equal((await readEmail(delivery)).date, undefined);
+  const email = confirmation('Order date: 2025-03-07', '<p>Order date: March 8, 2025</p>');
+  assert.equal((await readEmail(email)).date, undefined);
+});
+
+test('recognizes numeric and month-name dates in photo receipt text', () => {
+  assert.equal(receiptFields('Corner Store\n3/7/25 12:30\nTotal $2.13').date, '2025-03-07');
+  assert.equal(receiptFields('Corner Store\nTransaction date: 7 Mar 2025').date, '2025-03-07');
+  assert.equal(receiptFields('Corner Store\n2025-02-30').date, undefined);
+});
