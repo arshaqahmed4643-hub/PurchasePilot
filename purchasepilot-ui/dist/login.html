@@ -21,6 +21,10 @@
         <label><span id="account-username-label">Username or email</span><input id="account-username" name="username" required maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
         <label>Password<input id="account-password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="current-password"></label>
         <label data-register-only hidden>Confirm password<input name="passwordConfirmation" type="password" required disabled minlength="8" maxlength="128" autocomplete="new-password"></label>
+        <label class="remember-sign-in">
+          <input type="checkbox" id="account-remember" checked>
+          <span>Keep me signed in</span>
+        </label>
       </div>
       <label id="account-legacy" hidden><input type="checkbox" id="account-confirm-legacy"> Keep the existing PurchasePilot data in this account.</label>
       <p id="account-error" class="form-error" role="alert" hidden></p>
@@ -29,9 +33,9 @@
     <form id="mfa-login-form" hidden>
       <div class="form-grid">
         <label>Authenticator or recovery code<input id="mfa-login-code" required maxlength="24" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"></label>
-        <label class="mfa-remember-option">
+        <label class="remember-sign-in">
           <input type="checkbox" id="mfa-remember">
-          <span>Keep me signed in on this device for 7 days</span>
+          <span>Keep me signed in</span>
         </label>
       </div>
       <p id="mfa-login-error" class="form-error" role="alert" hidden></p>

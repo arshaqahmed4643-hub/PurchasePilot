@@ -4,6 +4,7 @@ const username = $('account-username');
 const password = $('account-password');
 const confirmation = form.elements.passwordConfirmation;
 const confirmLegacy = $('account-confirm-legacy');
+const remember = $('account-remember');
 const submit = $('account-submit');
 const toggle = $('account-toggle');
 const error = $('account-error');
@@ -55,6 +56,7 @@ form.addEventListener('submit', async event => {
   try {
     const data = registering ? Object.fromEntries(new FormData(form)) :
       { identifier: username.value, password: password.value };
+    data.remember = remember.checked;
     const response = await fetch(registering ? '/api/account/register' : '/api/account/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(confirmLegacy.checked && { 'X-Confirm-Legacy': 'yes' }) },
@@ -64,7 +66,7 @@ form.addEventListener('submit', async event => {
     const result = await response.json();
     if (result.challenge) {
       challenge = result.challenge;
-      $('mfa-remember').checked = false;
+      $('mfa-remember').checked = data.remember;
       password.value = code.value = '';
       $('account-title').textContent = 'Two-step verification';
       $('account-description').textContent = 'Enter the six-digit code from your authenticator app or use a recovery code.';

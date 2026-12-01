@@ -322,13 +322,13 @@
 #account-username-label { color: #000; }
 #mfa-settings { margin: 20px 0; padding-top: 15px; border-top: 1px solid #eee9e5; }
 #mfa-login-form button { margin-top: 12px; }
-.form-grid .mfa-remember-option {
+.form-grid .remember-sign-in {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.form-grid .mfa-remember-option span { color: #000; }
-.mfa-remember-option #mfa-remember {
+.form-grid .remember-sign-in span { color: #000; }
+.form-grid .remember-sign-in input {
   flex: none;
   width: 15px;
   height: 15px;
