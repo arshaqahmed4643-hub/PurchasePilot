@@ -180,23 +180,30 @@ export function setupBudgets(getPurchases) {
     dialog.showModal();
   }
 
-  async function removeBudget(key, button) {
-    if (deleting || !window.confirm('Delete the ' + BUDGET_PERIODS[key] + ' budget and its limits? Your purchases will stay in your history.')) return;
-    deleting = button.disabled = true;
+  const deleteDialog = get('budget-delete-dialog');
+  const keep = get('budget-keep');
+  const confirmDelete = get('budget-delete-confirm');
+  keep.addEventListener('click', () => deleteDialog.close());
+  deleteDialog.addEventListener('cancel', event => { if (deleting) event.preventDefault(); });
+  confirmDelete.addEventListener('click', async () => {
+    if (deleting || !deleteDialog.open) return;
+    const key = deleteDialog.dataset.period;
+    deleting = keep.disabled = confirmDelete.disabled = true;
     deleteError.hidden = true;
     try {
       const response = await fetchAccountData('/api/budgets/' + key, { method: 'DELETE' });
       if (!response.ok) throw new Error();
       delete saved[key];
+      deleteDialog.close();
       render();
       (add.hidden ? create : add).focus();
     } catch {
       deleteError.textContent = 'Could not delete the budget. Try again.';
       deleteError.hidden = false;
     } finally {
-      deleting = button.disabled = false;
+      deleting = keep.disabled = confirmDelete.disabled = false;
     }
-  }
+  });
 
   function renderManager(plans) {
     const manager = get('budget-limits');
@@ -216,7 +223,12 @@ export function setupBudgets(getPurchases) {
       const remove = text('button', 'Delete', 'button danger');
       remove.type = 'button';
       remove.setAttribute('aria-label', 'Delete ' + title + ' budget');
-      remove.addEventListener('click', () => removeBudget(key, remove));
+      remove.addEventListener('click', () => {
+        deleteError.hidden = true;
+        deleteDialog.dataset.period = key;
+        get('budget-delete-message').textContent = 'Remove your ' + title + ' budget and its limits? This cannot be undone. Your purchases will stay in your history.';
+        deleteDialog.showModal();
+      });
       const actions = text('div', '', 'budget-plan-actions');
       actions.append(edit, remove);
       heading.append(labels, actions);

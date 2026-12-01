@@ -78,7 +78,6 @@
 </section>
 <section id="budget-manager" class="panel settings-panel" hidden>
   <div class="coverage-heading"><h2>Budget limits</h2><button class="button secondary" type="button" id="budget-add" hidden>Add another budget</button></div>
-  <p id="budget-delete-error" class="form-error" role="alert" hidden></p>
   <div id="budget-limits"></div>
   <button class="button primary" type="button" id="budget-create" disabled>Create budget +</button>
 </section><section id="settings-panel" class="panel settings-panel" hidden>
@@ -165,6 +164,17 @@
       <button type="button" id="open-linked-purchase" class="button secondary">View Purchase</button>
       <button type="button" id="delete-unlinked-receipt" class="button danger" hidden>Delete Upload</button>
     </div>
+  </div>
+</dialog>
+<dialog id="budget-delete-dialog" aria-labelledby="budget-delete-title" aria-describedby="budget-delete-message">
+  <div class="detail-body">
+    <h2 id="budget-delete-title">Delete budget?</h2>
+    <p class="detail-store" id="budget-delete-message"></p>
+    <p id="budget-delete-error" class="form-error" role="alert" hidden></p>
+  </div>
+  <div class="detail-actions">
+    <button type="button" class="button secondary" id="budget-keep" autofocus>Keep Budget</button>
+    <button type="button" class="button danger" id="budget-delete-confirm">Delete Budget</button>
   </div>
 </dialog>
 <dialog id="budget-dialog" aria-labelledby="budget-dialog-title">

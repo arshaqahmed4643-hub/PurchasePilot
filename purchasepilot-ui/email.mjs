@@ -76,7 +76,7 @@ export async function readEmail(bytes) {
   const orderLines = lines.filter(line => !/\b(warranty|deliver(?:ed|y)|ships?|estimated)\b/i.test(line));
   const merchant = mail.from?.name || mail.from?.address?.split('@')[1] || '';
   const cleaned = orderLines.join('\n').replace(/\border total\b/gi, 'Grand total');
-  const fields = receiptFields([merchant, cleaned].filter(Boolean).join('\n'));
+  const fields = receiptFields(cleaned, merchant);
   const total = emailTotal([...parts, htmlText].map(part => part.slice(0,150000).replace(/\u00a0/g, ' ')));
   const end = warranty.join('\n').match(/(?:expires?|ends?|valid through)\s*(?:on\s+)?[: -]*\s*(\d{4}-\d{2}-\d{2})/i)?.[1];
   const attachments = mail.attachments.map(a => a.filename || a.mimeType);
@@ -86,7 +86,7 @@ export async function readEmail(bytes) {
   const date = purchaseDate(...sources);
   return {
     ...fields, date, returnBy: returnDeadline(date, ...sources),
-    amount: total?.amount, store: merchant.slice(0, 80), item: mail.subject?.slice(0,120),
+    amount: total?.amount, item: mail.subject?.slice(0,120),
     notes: warranty.join('\n').slice(0,1000), warrantyEnd: end && validDate(end) ? end : '',
     preview: [mail.subject, mail.from?.address, total?.evidence, body, attachments.length && 'Attachments: ' + attachments.join(', ')].filter(Boolean).join('\n\n'),
     embedded: embedded && { type: embedded.mimeType, data: Buffer.from(embedded.content).toString('base64') },
