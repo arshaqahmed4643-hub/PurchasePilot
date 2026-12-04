@@ -1,24 +1,51 @@
-import { STORAGE_KEY, CATEGORIES, CATEGORY_COLORS, today, localDate, daysUntil, money, dateLabel, centsFromInput, validatePurchase, isRecord } from './model.js';
-import { receiptImageUrl, setupReceiptLibrary } from './receipt-library.js';
+import { STORAGE_KEY, CATEGORIES, categoryColor, today, localDate, daysUntil, money, dateLabel, centsFromInput, validatePurchase, validDate, isRecord, receiptDisplay, purchaseLabel, needsPurchaseName } from './model.js';
+import { receiptImageUrl, receiptPdfPreview, setupReceiptLibrary } from './receipt-library.js';
 import { setupPolicyDocuments } from './policy-documents.js';
+import { setupCardBenefits } from './card-benefits.js';
 import { setupCoverage } from './coverage.js';
 import { downloadSensitive, fetchAccountData, loadAccount, requireSensitiveAccess } from './account-session.js';
 import { setupAccountMfa } from './account-mfa.js';
 import { setupBudgets } from './budgets.js';
+import { setupAssistant } from './assistant.js';
+import { setupRefunds } from './refunds.js';
+import { prefersReducedMotion, setupSettings } from './settings.js';
+import { renderPurchaseNotes, setupPurchaseNotes } from './purchase-notes.js';
 
 const $ = id => document.getElementById(id);
+const settings = setupSettings((previous, current) => {
+  if (current.purchaseSort !== previous.purchaseSort) $('purchase-sort').value = current.purchaseSort;
+  if (current.purchaseSort !== previous.purchaseSort || current.recentPurchaseCount !== previous.recentPurchaseCount) renderTable();
+});
 const setMfaEnabled = setupAccountMfa();
 const form = $('receipt-form');
+setupPurchaseNotes(form.elements.notes);
 const receiptDialog = $('receipt-dialog');
 const detailDialog = $('detail-dialog');
 const policies = setupPolicyDocuments(make);
+const cardBenefits = setupCardBenefits(make);
 let purchases = [];
-const budgets = setupBudgets(() => purchases);
-const coverage = setupCoverage({ make, getPurchases: () => purchases, onChange: render, openPurchase: openDetail });
+let categoryNames = CATEGORIES;
+const refunds = setupRefunds({ make, getPurchases: () => purchases, onChange: render, notify: showNotice, openPurchase: openDetail });
+const budgets = setupBudgets(() => purchases, refunds.spending, {
+  getCategories: () => categoryNames,
+  onCategoriesChange: applyCategoryOptions,
+});
+const coverage = setupCoverage({ make, getPurchases: () => purchases, openPurchase: openDetail, onChange() {
+  render();
+  renderReceiptCoverage();
+  if (receiptDialog.open) renderPurchaseWarranty();
+  if (detailDialog.open) renderLinkedCoverage();
+  void receiptLibrary.refresh().catch(() => {});
+} });
 let editingId = null;
 let receiptImageId;
 let receiptEmailId;
+let receiptDateFallback;
+let receiptFileType;
+let receiptCoverage;
 let receiptUploadUrl;
+let reviewedUploadId;
+let deletingReviewedUpload = false;
 let editingHistory = false;
 const selectedHistory = new Set();
 let receiptUploadedAt;
@@ -27,11 +54,15 @@ let viewMotion;
 let noticeTimer;
 let purchaseVersion;
 let saving = false;
+let dismissedAttention = new Set();
+let clearingAttention = false;
+const emailReviewIds = new Set();
 const returnStatuses = {
   open: 'Not returned',
   pending: 'Returned · Refund pending',
   received: 'Returned · Refund received',
 };
+const linkedReturnStatuses = { ...returnStatuses, partial: 'Returned · Partial refund received' };
 
 async function load(importLegacy) {
   try {
@@ -101,7 +132,34 @@ function showNotice(message, error = false, autoHide = true) {
 
 function countLabel(count) { return `${count} ${count === 1 ? 'item' : 'items'}`; }
 function purchaseSort(a, b) { return b.date.localeCompare(a.date) || b.id.localeCompare(a.id); }
-function iconFor(category) { return ({ Electronics: '▣', Clothing: '◈', Home: '⌂', Groceries: '♧', Food: '🍴', Health: '✚', Other: '▤' })[category] || '▤'; }
+function iconFor(category) {
+  const icons = { Electronics: '▣', Clothing: '◈', Home: '⌂', Groceries: '♧', Food: '🍴', Health: '✚', Other: '▤' };
+  return Object.hasOwn(icons, category) ? icons[category] : icons.Other;
+}
+
+function applyCategoryOptions(names) {
+  categoryNames = names;
+  const filter = $('category-filter');
+  const receipt = form.elements.category;
+  const preferences = document.querySelector('select[name="defaultCategory"]');
+  const filterValue = filter.value;
+  const receiptValue = receipt.value;
+  for (const select of [filter, receipt, preferences]) {
+    select.replaceChildren(...(select === filter ? [new Option('All categories', '')] : []),
+      ...names.map(name => new Option(name, name)));
+  }
+  filter.value = names.includes(filterValue) ? filterValue : '';
+  receipt.value = names.includes(receiptValue) ? receiptValue : 'Other';
+  preferences.value = names.includes(settings.values.defaultCategory) ? settings.values.defaultCategory : 'Other';
+}
+
+async function loadCategoryOptions() {
+  try {
+    const response = await fetchAccountData('/api/categories');
+    if (response.ok) return await response.json();
+  } catch { /* Existing categories from purchases can still be displayed. */ }
+  return [...new Set([...CATEGORIES, ...purchases.map(purchase => purchase.category)])];
+}
 
 function returnStatus(p) {
   return p.returned ? p.refundStatus || 'pending' : 'open';
@@ -122,15 +180,94 @@ function make(tag, className, text) {
   return el;
 }
 
-function renderStats() {
+function purchasesThisMonth() {
   const month = today().slice(0, 7);
-  const thisMonth = purchases.filter(p => p.date.startsWith(month));
-  $('month-spend').textContent = money(thisMonth.reduce((sum, p) => sum + p.cents, 0));
-  $('month-count').textContent = `${thisMonth.length} ${thisMonth.length === 1 ? 'purchase' : 'purchases'}`;
-  $('returns-count').textContent = countLabel(purchases.filter(p => !p.returned && p.returnBy && daysUntil(p.returnBy) >= 0 && daysUntil(p.returnBy) <= 7).length);
+  return purchases.filter(purchase => purchase.date.startsWith(month));
+}
+
+function returnsClosingSoon() {
+  return purchases.filter(purchase => {
+    if (purchase.returned || !purchase.returnBy) return false;
+    const remaining = daysUntil(purchase.returnBy);
+    return remaining >= 0 && remaining <= 7;
+  });
+}
+
+function activeWarranties() {
   const currentDay = today();
-  const activePlans = coverage.list().filter(plan => plan.ends >= currentDay && (!plan.starts || plan.starts <= currentDay));
-  $('warranties-count').textContent = countLabel(purchases.filter(p => p.warrantyEnd >= currentDay).length + activePlans.length);
+  return {
+    receipts: purchases.filter(purchase => purchase.warrantyEnd >= currentDay),
+    plans: coverage.list().filter(plan => plan.ends >= currentDay && (!plan.starts || plan.starts <= currentDay)),
+  };
+}
+
+function renderStats() {
+  const thisMonth = purchasesThisMonth();
+  $('month-spend').textContent = money(thisMonth.reduce((sum, p) => sum + refunds.spending(p), 0));
+  $('month-count').textContent = `${thisMonth.length} ${thisMonth.length === 1 ? 'purchase' : 'purchases'}`;
+  $('returns-count').textContent = countLabel(returnsClosingSoon().length);
+  const { receipts, plans } = activeWarranties();
+  $('warranties-count').textContent = countLabel(receipts.length + plans.length);
+}
+
+function protectionPlanLabel(plan) {
+  const purchase = purchases.find(item => item.id === plan.purchaseId);
+  return (purchase && !needsPurchaseName(purchase) && purchaseLabel(purchase)) || plan.product?.trim() ||
+    (purchase && purchaseLabel(purchase)) || plan.plan;
+}
+
+function openDashboardSummary(kind) {
+  const dialog = $('dashboard-summary-dialog');
+  const content = $('dashboard-summary-content');
+  const purchaseEntry = (purchase, date, detail) => ({
+    name: purchaseLabel(purchase), date, detail, open: () => openDetail(purchase.id),
+  });
+  let title, description, empty, entries;
+  if (kind === 'month') {
+    title = 'Purchases this month';
+    description = `${$('month-spend').textContent} in spending after returns and refunds.`;
+    empty = 'No purchases this month.';
+    entries = purchasesThisMonth().sort(purchaseSort).map(purchase =>
+      purchaseEntry(purchase, purchase.date, money(refunds.spending(purchase))));
+  } else if (kind === 'returns') {
+    title = 'Returns closing soon';
+    description = 'Open returns with deadlines within the next 7 days.';
+    empty = 'No returns are due within the next 7 days.';
+    entries = returnsClosingSoon().sort((a, b) => a.returnBy.localeCompare(b.returnBy)).map(purchase =>
+      purchaseEntry(purchase, purchase.returnBy, deadlineTiming(purchase.returnBy)));
+  } else {
+    title = 'Active warranties';
+    description = 'Current purchase warranties and saved protection plans.';
+    empty = 'No active warranties or protection plans.';
+    const { receipts, plans } = activeWarranties();
+    entries = [
+      ...receipts.map(purchase => purchaseEntry(purchase, purchase.warrantyEnd, 'Purchase warranty')),
+      ...plans.map(plan => ({ name: protectionPlanLabel(plan), date: plan.ends, detail: 'Protection plan', open: () => coverage.openById(plan.id) })),
+    ].sort((a, b) => a.date.localeCompare(b.date));
+  }
+  $('dashboard-summary-title').textContent = title;
+  $('dashboard-summary-description').textContent = description;
+  content.replaceChildren();
+  if (!entries.length) content.append(make('p', '', empty));
+  else {
+    const list = make('ul', 'dashboard-summary-list');
+    for (const entry of entries) {
+      const row = make('li');
+      const button = make('button', 'reminder');
+      button.type = 'button';
+      const copy = make('span', 'reminder-copy');
+      copy.append(make('strong', '', entry.name), make('small', '', dateLabel(entry.date, true)));
+      button.append(copy, make('span', 'dashboard-summary-value', entry.detail));
+      button.addEventListener('click', () => {
+        dialog.close();
+        void entry.open();
+      });
+      row.append(button);
+      list.append(row);
+    }
+    content.append(list);
+  }
+  dialog.showModal();
 }
 
 function eligiblePurchases() {
@@ -179,11 +316,11 @@ function renderTable() {
   const period = $('purchase-period').value;
   const dateFilter = isPurchases && period ? $(`purchase-added-${period}`).value : '';
   const photoFilter = isPurchases ? $('purchase-photo-filter').value : '';
-  const visible = currentView === 'overview' ? eligible.slice(0, 5) : eligible.filter(p =>
+  const visible = currentView === 'overview' ? eligible.slice(0, Number(settings.values.recentPurchaseCount)) : eligible.filter(p =>
     (!query || `${p.item} ${p.store}`.toLowerCase().includes(query)) &&
     (!category || p.category === category) &&
     (!dateFilter || (p.addedAt && localDate(new Date(p.addedAt)).slice(0, { day: 10, month: 7, year: 4 }[period]) === dateFilter)) &&
-    (!photoFilter || Boolean(p.receiptImageId) === (photoFilter === 'with')));
+    (!photoFilter || Boolean(p.receiptImageId && p.receiptFileType !== 'application/pdf') === (photoFilter === 'with')));
   const totalLabel = eligible.length === 1 ? 'purchase' : 'purchases';
   const count = isPurchases && visible.length !== eligible.length ? `${visible.length} of ${eligible.length}` : eligible.length;
   $('purchase-total').textContent = eligible.length ? `${count} ${totalLabel}` : '';
@@ -226,17 +363,25 @@ function renderTable() {
   const statusHeading = $('purchase-status-heading');
   statusHeading.hidden = !isTrackingView;
   statusHeading.textContent = isReturns ? 'Return status' : 'Warranty status';
+  const currentDay = today();
+  const coveredPurchases = new Set(coverage.list().map(plan => plan.purchaseId));
   for (const p of visible) {
     const tr = document.createElement('tr');
     const itemCell = document.createElement('td');
     const item = make('button', 'item-button');
     item.type = 'button'; item.dataset.open = p.id;
-    const label = overview ? p.category + ' purchase' : p.item;
+    const label = purchaseLabel(p);
     const thumbnail = make('span', 'item-icon', iconFor(p.category));
-    thumbnail.style.setProperty('--category-color', CATEGORY_COLORS[p.category]);
+    thumbnail.style.setProperty('--category-color', categoryColor(p.category));
     thumbnail.setAttribute('aria-hidden', 'true');
     item.append(thumbnail, make('span', '', label));
     itemCell.append(item);
+    if (refunds.tracked(p)) itemCell.append(make('span', 'refund-badge purchase-refund-badge', 'Refund'));
+    if (!isWarranties && (p.warrantyEnd || coveredPurchases.has(p.id))) {
+      const warrantyLabel = p.warrantyEnd && coveredPurchases.has(p.id) ? 'Warranty & protection' :
+        p.warrantyEnd ? (p.warrantyEnd < currentDay ? 'Warranty expired' : 'Warranty') : 'Protection plan';
+      itemCell.append(make('span', 'purchase-warranty-badge', warrantyLabel));
+    }
     const store = make('td', '', overview ? '' : p.store);
     store.hidden = overview;
     const date = make('td', '', dateLabel(isReturns ? p.returnBy : isWarranties ? p.warrantyEnd : p.date, true));
@@ -244,9 +389,10 @@ function renderTable() {
       date.append(make('small', 'return-timing', deadlineTiming(p.returnBy)));
     }
     const amount = make('td', 'amount', money(p.cents));
-    const actionCell = make('td', isPurchases || isWarranties ? 'row-action purchase-row-actions' : 'row-action');
+    const actionCell = make('td', isPurchases || isTrackingView ? 'row-action purchase-row-actions' : 'row-action');
     const action = make('button', 'link-button', isReturns ? 'Manage' : 'View');
     action.type = 'button'; action.dataset.open = p.id;
+    if (action.textContent === 'View' && (p.receiptImageId || p.receiptEmailId)) action.dataset.showReceipt = '';
     action.setAttribute('aria-label', `${action.textContent} ${label}`);
     actionCell.append(action);
     if (isPurchases) {
@@ -260,12 +406,12 @@ function renderTable() {
       remove.addEventListener('click', () => { if (!saving) deletePurchase(p); });
       actionCell.append(edit, remove);
     }
-    if (isWarranties && p.receiptImageId) {
+    if (isWarranties && (p.receiptImageId || p.receiptEmailId)) {
       const receipt = make('button', 'link-button', 'View receipt');
       receipt.type = 'button';
       receipt.dataset.open = p.id;
       receipt.dataset.showReceipt = '';
-      receipt.setAttribute('aria-label', `View receipt photo for ${p.item}`);
+      receipt.setAttribute('aria-label', `View receipt for ${p.item}`);
       actionCell.append(receipt);
     }
     tr.append(itemCell, store, date, amount, actionCell);
@@ -288,7 +434,24 @@ function renderTable() {
       const added = p.addedAt ? dateLabel(localDate(new Date(p.addedAt)), true) : 'Unknown';
       tr.insertBefore(make('td', '', added), amount);
     }
-    if (isReturns) tr.insertBefore(make('td', '', returnStatuses[returnStatus(p)]), actionCell);
+    if (isReturns) {
+      const linkedRefund = refunds.forPurchase(p);
+      const status = make('td', '', returnStatuses[returnStatus(p)]);
+      if (linkedRefund) {
+        const viewRefund = make('button', 'link-button', 'View refund');
+        viewRefund.type = 'button';
+        viewRefund.addEventListener('click', () => {
+          location.hash = 'refunds';
+          setView('refunds');
+          refunds.open(linkedRefund.id);
+        });
+        actionCell.append(viewRefund);
+        if (p.returned && returnStatus(p) !== 'received') {
+          status.textContent = linkedReturnStatuses[refunds.returnProgress(p)];
+        }
+      }
+      tr.insertBefore(status, actionCell);
+    }
     if (isWarranties) {
       const days = daysUntil(p.warrantyEnd);
       const status = days < 0 ? 'Expired' : days === 0 ? 'Expires today' : 'Active';
@@ -303,8 +466,8 @@ const shareLabel = new Intl.NumberFormat('en-US', { style: 'percent', maximumFra
 function renderCategories() {
   const host = $('category-summary'); host.replaceChildren();
   if (!purchases.length) { host.append(make('p', 'muted-text', 'Your category totals will appear when you add a receipt.')); return; }
-  const totals = new Map(CATEGORIES.map(category => [category, 0]));
-  purchases.forEach(p => totals.set(p.category, totals.get(p.category) + p.cents));
+  const totals = new Map();
+  purchases.forEach(p => totals.set(p.category, (totals.get(p.category) || 0) + refunds.spending(p)));
   const entries = [...totals].filter(([, cents]) => cents > 0).sort((a, b) => b[1] - a[1]);
   const total = entries.reduce((sum, [, cents]) => sum + cents, 0);
   const chart = make('div', 'spending-pie');
@@ -316,7 +479,7 @@ function renderCategories() {
   const stops = [];
   let used = 0;
   for (const [category, cents] of entries) {
-    const color = CATEGORY_COLORS[category];
+    const color = categoryColor(category);
     const start = used / total * 100;
     used += cents;
     const end = used / total * 100;
@@ -330,7 +493,7 @@ function renderCategories() {
       fraction < 0.001 ? '<0.1%' : shareLabel.format(fraction)), make('strong', '', money(cents)));
     legend.append(row);
   }
-  const background = stops.length === 1 ? CATEGORY_COLORS[entries[0][0]] : `conic-gradient(${stops.join(', ')})`;
+  const background = entries.length === 1 ? categoryColor(entries[0][0]) : entries.length ? `conic-gradient(${stops.join(', ')})` : '';
   chart.style.setProperty('--spending-slices', background);
   layout.append(chart, legend);
   host.append(layout);
@@ -340,10 +503,10 @@ function renderReminders() {
   for (const [hostId, field, empty] of [['return-list', 'returnBy', 'No upcoming return deadlines.'], ['warranty-list', 'warrantyEnd', 'No active warranty dates saved.']]) {
     const host = $(hostId); host.replaceChildren();
     const matches = purchases.filter(p => p[field] && daysUntil(p[field]) >= 0 && (field !== 'returnBy' || !p.returned))
-      .map(p => ({ label: p.category + ' purchase', date: p[field], icon: iconFor(p.category), open: () => openDetail(p.id) }));
+      .map(p => ({ label: purchaseLabel(p), date: p[field], icon: iconFor(p.category), open: () => openDetail(p.id) }));
     if (field === 'warrantyEnd') {
       for (const plan of coverage.list().filter(plan => plan.ends && daysUntil(plan.ends) >= 0)) {
-        matches.push({ label: 'Protection plan', date: plan.ends, icon: '♢', open: () => coverage.openById(plan.id) });
+        matches.push({ label: protectionPlanLabel(plan), date: plan.ends, icon: '♢', open: () => coverage.openById(plan.id) });
       }
     }
     matches.sort((a, b) => a.date.localeCompare(b.date));
@@ -373,7 +536,7 @@ function renderSpendingTrend() {
   const totals = new Map(months.map(month => [localDate(month).slice(0, 7), 0]));
   for (const purchase of purchases) {
     const month = purchase.date.slice(0, 7);
-    if (totals.has(month)) totals.set(month, totals.get(month) + purchase.cents);
+    if (totals.has(month)) totals.set(month, totals.get(month) + refunds.spending(purchase));
   }
 
   const peak = Math.max(...totals.values(), 1);
@@ -398,24 +561,81 @@ function renderSpendingTrend() {
   host.replaceChildren(bars);
 }
 
+async function loadAttentionDismissals() {
+  try {
+    const response = await fetchAccountData('/api/attention/dismissals');
+    if (!response.ok) throw new Error('Could not load cleared reminders.');
+    dismissedAttention = new Set(await response.json());
+  } catch {
+    $('attention-status').textContent = 'Could not load cleared reminders.';
+  }
+}
+
+async function clearAttention(keys) {
+  if (clearingAttention || !keys.length) return;
+  clearingAttention = true;
+  const controls = [$('clear-attention'), ...$('attention-list').querySelectorAll('.attention-clear')];
+  const hadFocus = controls.includes(document.activeElement);
+  for (const control of controls) control.disabled = true;
+  const status = $('attention-status');
+  status.className = 'sr-only';
+  try {
+    const response = await fetchAccountData('/api/attention/dismissals', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(keys),
+    });
+    if (!response.ok) throw new Error('Could not clear reminders.');
+    dismissedAttention = new Set(await response.json());
+    status.textContent = keys.length === 1 ? 'Reminder cleared.' : `${keys.length} reminders cleared.`;
+  } catch {
+    status.className = 'attention-status-error';
+    status.textContent = 'Could not clear reminders. Try again.';
+  } finally {
+    clearingAttention = false;
+    renderAttention();
+    if (hadFocus) ($('attention-list').querySelector('.attention-clear') || $('attention-title')).focus({ preventScroll: true });
+  }
+}
+
+function receiptAttention(item) {
+  const { label, kind, timing, hasDetails } = receiptDisplay(item);
+  return {
+    key: 'receipt:' + item.id,
+    label,
+    meta: [hasDetails || item.name ? kind : '', timing, item.review?.possibleDuplicate && 'Possible duplicate'].filter(Boolean).join(' · '),
+    open: () => receiptLibrary.openReceipt(item.id),
+  };
+}
+
 function renderAttention() {
   const host = $('attention-list');
+  const clearAll = $('clear-attention');
   host.replaceChildren();
+  clearAll.hidden = true;
   if (!purchaseVersion) {
     host.append(make('p', 'muted-text', 'Follow-up items could not be checked because purchases are unavailable.'));
     return;
   }
   const receiptIds = new Set(purchases.flatMap(item => [item.receiptImageId, item.receiptEmailId]).filter(Boolean));
+  for (const plan of coverage.list()) if (plan.sourceReceiptId) receiptIds.add(plan.sourceReceiptId);
   const purchaseIds = new Set(purchases.map(item => item.id));
   const receipts = receiptLibrary.list();
+  if (receipts) {
+    const pendingEmails = new Set(receipts.filter(item => item.type === 'message/rfc822' && !receiptIds.has(item.id) &&
+      !dismissedAttention.has('receipt:' + item.id)).map(item => item.id));
+    for (const id of emailReviewIds) if (!pendingEmails.has(id)) emailReviewIds.delete(id);
+  }
+  const count = emailReviewIds.size;
+  $('email-import-notice').hidden = !count;
+  $('email-review-count').textContent = count === 1 ? 'One imported email needs ' : count ? count + ' imported emails need ' : '';
   const groups = [
-    { title: 'Receipts to review', reason: 'These files have no saved purchase. Review the details and save the purchase to clear the reminder.', action: 'Review', items: (receipts || []).filter(item => !receiptIds.has(item.id))
-      .map(item => ({ label: 'Saved receipt', open: () => receiptLibrary.openReceipt(item.id) })) },
+    { title: 'Refunds requiring action', action: 'Review', items: refunds.attention() },
+    { title: 'Receipts to review', action: 'Review', items: (receipts || []).filter(item => !receiptIds.has(item.id)).map(receiptAttention) },
     { title: 'Unlinked coverage', action: 'Link', items: coverage.list().filter(item => !purchaseIds.has(item.purchaseId))
-      .map(item => ({ label: 'Protection plan', open: () => coverage.openById(item.id) })) },
-    { title: 'Pending refunds', action: 'View', items: purchases.filter(item => returnStatus(item) === 'pending').sort(purchaseSort)
-      .map(item => ({ label: item.category + ' purchase', open: () => openDetail(item.id) })) },
-  ].filter(group => group.items.length);
+      .map(item => ({ key: 'coverage:' + item.id, label: item.plan, meta: item.provider, open: () => coverage.openById(item.id) })) },
+    { title: 'Pending return refunds', action: 'View', items: purchases.filter(item => returnStatus(item) === 'pending' && !refunds.coversLegacy(item)).sort(purchaseSort)
+      .map(item => ({ key: 'refund:' + item.id, label: `${item.store} · ${money(item.cents)}`, meta: item.item, open: () => openDetail(item.id) })) },
+  ].map(group => ({ ...group, items: group.items.filter(item => !dismissedAttention.has(item.key)) }))
+    .filter(group => group.items.length);
 
   if (!receipts) host.append(make('p', 'muted-text', 'Receipt status is unavailable. Open Receipt Library to try again.'));
   if (!coverage.isLoaded()) host.append(make('p', 'muted-text', 'Coverage status is unavailable.'));
@@ -423,6 +643,9 @@ function renderAttention() {
     if (receipts && coverage.isLoaded()) host.append(make('p', 'muted-text', 'You’re all caught up.'));
     return;
   }
+  clearAll.hidden = false;
+  clearAll.disabled = clearingAttention;
+  clearAll.onclick = () => clearAttention(groups.flatMap(group => group.items.map(item => item.key)));
   for (const group of groups) {
     const section = make('section', 'attention-group');
     const heading = make('h3', '', `${group.title} (${group.items.length})`);
@@ -430,20 +653,27 @@ function renderAttention() {
     for (const item of group.items) {
       const row = make('li');
       const button = make('button', 'attention-action');
+      const description = make('span', 'attention-description', item.label);
+      if (item.meta) description.append(make('small', 'attention-meta', item.meta));
       button.type = 'button';
       button.addEventListener('click', item.open);
-      button.append(make('span', '', item.label), make('strong', '', group.action));
-      row.append(button);
+      button.append(description, make('strong', '', group.action));
+      const clear = make('button', 'link-button attention-clear', 'Clear');
+      clear.type = 'button';
+      clear.disabled = clearingAttention;
+      clear.setAttribute('aria-label', 'Clear reminder for ' + item.label);
+      clear.addEventListener('click', () => clearAttention([item.key]));
+      row.append(button, clear);
       list.append(row);
     }
     section.append(heading);
-    if (group.reason) section.append(make('p', 'attention-reason', group.reason));
     section.append(list);
     host.append(section);
   }
 }
 
 function render() {
+  refunds.render();
   budgets.render();
   renderStats(); renderTable(); renderCategories(); renderSpendingTrend(); renderReminders(); renderAttention(); coverage.render();
 }
@@ -452,7 +682,7 @@ function addOverviewHelp() {
   const sections = [
     ['#returns-title', 'The next four return deadlines for purchases you haven’t marked as returned. Select a purchase to update its status.'],
     ['#warranty-title', 'The next four saved expiration dates for purchase warranties and imported protection plans. Select a reminder to see the details.'],
-    ['#attention-title', 'A receipt can have a scanned amount and still have no linked purchase. Review opens its details so you can save the purchase. If it is already in your history, check for a duplicate before saving. This panel also lists unlinked protection plans and pending refunds.'],
+    ['#attention-title', 'Review refund actions, receipts, and protection plans here. Clearing a reminder hides it from Dashboard.'],
   ];
   for (const [selector, explanation] of sections) {
     const title = document.querySelector(selector);
@@ -482,20 +712,25 @@ function addOverviewHelp() {
 addOverviewHelp();
 
 function setView(view) {
-  if (!['overview', 'purchases', 'returns', 'warranties', 'policies', 'budgets', 'settings'].includes(view)) view = 'overview';
+  if (!['overview', 'purchases', 'returns', 'refunds', 'warranties', 'policies', 'budgets', 'settings'].includes(view)) view = 'overview';
   const changed = currentView !== view;
   currentView = view;
   if (view !== 'overview') document.querySelector('.overview-help-popover:popover-open')?.hidePopover();
   document.documentElement.dataset.section = view;
   const isPurchaseList = ['purchases', 'returns', 'warranties'].includes(view);
-  const titles = { budgets: ['Budgets', 'Set overall and category spending limits for each period.'], overview: ['Your purchases, organized.', 'Keep receipts, deadlines, and warranties in one place.'], purchases: ['Purchases', 'Find purchases and manage their receipts.'], returns: ['Returns', 'Track return deadlines and refunds.'], warranties: ['Warranties', 'Check expiration dates and find your original receipts.'], policies: ['Policy Documents', 'Save return policies, warranties, and card benefit guides as PDFs.'], settings: ['Settings', 'How your receipt data is stored.'] };
-  $('page-title').textContent = titles[view][0]; $('page-subtitle').textContent = titles[view][1];
+  const titles = { budgets: ['Budgets', 'Set overall and category spending limits for each period.'], overview: ['Dashboard', 'See spending, refunds, and upcoming deadlines.'], purchases: ['Purchases', 'Find purchases and manage their receipts.'], returns: ['Returns & Refunds', 'Track return deadlines, refund requests, and money received.'], warranties: ['Warranties', 'Check expiration dates and find your original receipts.'], policies: ['Cards & Policies', 'See what your credit cards earn, find issuer offers, and keep policy documents handy.'], settings: ['Settings', 'Manage your preferences, account, and receipt data.'] };
+  const tracking = view === 'returns' || view === 'refunds';
+  const [title, subtitle] = titles[tracking ? 'returns' : view];
+  $('page-title').textContent = title; $('page-subtitle').textContent = subtitle;
   $('purchases-title').textContent = view === 'returns' ? 'Tracked returns' : view === 'warranties' ? 'Tracked warranties' : view === 'purchases' ? 'Purchase history' : 'Recent purchases';
   $('settings-panel').hidden = view !== 'settings';
   $('policy-panel').hidden = view !== 'policies';
+  if (changed) cardBenefits.setVisible(view === 'policies');
   $('coverage-panel').hidden = view !== 'warranties';
   $('budget-manager').hidden = view !== 'budgets';
-  const hidePurchases = view === 'budgets' || view === 'settings' || view === 'policies';
+  $('refunds-page').hidden = view !== 'refunds';
+  $('returns-refunds-tabs').hidden = !tracking;
+  const hidePurchases = ['budgets', 'settings', 'policies', 'refunds'].includes(view);
   document.querySelector('.heading-actions').hidden = hidePurchases;
   document.querySelector('.stats').hidden = hidePurchases || isPurchaseList;
   document.querySelector('.content-grid').hidden = hidePurchases;
@@ -506,13 +741,23 @@ function setView(view) {
   if (view === 'overview') budgets.render();
   document.querySelector('.right-column').hidden = isPurchaseList;
   const filters = $('purchase-filters');
-  if (view === 'purchases') $('table-wrap').before(filters);
-  else $('no-matches').after(filters);
-  for (const link of document.querySelectorAll('[data-view]')) { const active = link.dataset.view === view; link.classList.toggle('active', active); if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current'); }
+  if (view === 'purchases') {
+    if (filters.nextElementSibling !== $('table-wrap')) $('table-wrap').before(filters);
+  } else if ($('no-matches').nextElementSibling !== filters) $('no-matches').after(filters);
+  for (const link of $('nav').querySelectorAll('[data-view]')) {
+    const active = link.dataset.view === (tracking ? 'returns' : view);
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  for (const tab of $('returns-refunds-tabs').querySelectorAll('[data-tracking-view]')) {
+    if (tab.dataset.trackingView === view) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
   renderTable();
   if (changed) {
     viewMotion?.cancel();
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!prefersReducedMotion()) {
       viewMotion = $('main').animate([{ opacity: 0.92, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
         { duration: 180, easing: 'ease-out' });
     }
@@ -531,7 +776,59 @@ async function privatePurchase(purchase) {
   }
 }
 
-async function openForm(p = null, image = null, fields = null) {
+function renderReceiptCoverage() {
+  const box = $('receipt-coverage-suggestion');
+  const source = receiptEmailId || (receiptFileType === 'application/pdf' && receiptImageId);
+  const saved = coverage.list().find(plan => plan.sourceReceiptId === source && source);
+  $('delete-reviewed-upload').hidden = !reviewedUploadId || Boolean(saved);
+  box.hidden = !source || (!receiptCoverage && !saved);
+  if (box.hidden) return;
+  const plan = saved || receiptCoverage;
+  $('receipt-coverage-summary').textContent = (saved ? 'Saved coverage: ' : 'Protection plan found: ') + plan.plan;
+  $('receipt-coverage-review').textContent = saved ? 'View protection plan' : 'Review protection plan';
+}
+
+const emailDateLabel = source => ({
+  'email-received': 'Date received in email',
+  'email-sent': 'Date sent in email',
+})[source];
+
+function updateBudgetExclusions() {
+  $('purchase-budget-choices').hidden = form.elements.budgetMode.value !== 'selected';
+}
+
+function renderBudgetExclusions(purchase) {
+  const choices = budgets.choices();
+  const selected = new Set(purchase?.excludedBudgetIds);
+  const exclusions = $('purchase-budget-choices');
+  exclusions.replaceChildren();
+  for (const { id, label } of choices || []) {
+    const choice = make('label', 'policy-choice', 'Exclude from ' + label.toLowerCase() + ' budget');
+    const input = make('input');
+    input.type = 'checkbox';
+    input.value = id;
+    input.checked = selected.has(id);
+    choice.prepend(input);
+    exclusions.append(choice);
+  }
+  const hasExclusions = choices ? choices.some(choice => selected.has(choice.id)) : selected.size > 0;
+  const specific = form.elements.budgetMode.querySelector('[value="selected"]');
+  specific.disabled = !choices?.length && !hasExclusions;
+  form.elements.budgetMode.value = (purchase ? purchase.countTowardsBudget === false : !settings.values.countNewPurchases)
+    ? 'none' : hasExclusions ? 'selected' : 'all';
+  if (!choices && hasExclusions) exclusions.textContent = 'Saved budget exclusions are preserved while budgets are unavailable.';
+  updateBudgetExclusions();
+}
+
+function renderPurchaseWarranty() {
+  $('purchase-link-warranty').hidden = !editingId;
+  renderLinkedCoverage($('purchase-linked-coverage'), editingId);
+}
+
+async function openForm(p = null, image = null, fields = null, draft = null) {
+  if (draft && ['date', 'returnBy', 'warrantyEnd'].some(name => draft[name] && !validDate(draft[name]))) {
+    throw new Error('Please ask again with valid purchase and deadline dates.');
+  }
   if (p) {
     p = await privatePurchase(p);
     if (!p) return;
@@ -540,52 +837,86 @@ async function openForm(p = null, image = null, fields = null) {
   const email = image?.type === 'message/rfc822';
   receiptImageId = p?.receiptImageId || (!email && image?.id);
   receiptEmailId = p?.receiptEmailId || (email && image.id);
+  receiptFileType = p?.receiptFileType || (image?.type === 'application/pdf' ? image.type : undefined);
+  receiptCoverage = fields?.coverage;
+  reviewedUploadId = !p ? image?.id : undefined;
+  renderReceiptCoverage();
+  const pdf = receiptFileType === 'application/pdf';
   receiptUploadedAt = image?.createdAt;
   form.reset(); $('form-error').hidden = true;
-  form.elements.countTowardsBudget.checked = p?.countTowardsBudget !== false;
+  if (!p) form.elements.category.value = settings.values.defaultCategory;
+  renderBudgetExclusions(p);
+  renderPurchaseWarranty();
   policies.renderEditor(p);
   form.elements.date.value = p?.date || fields?.date || (image ? '' : today());
+  const emailDateSource = p?.purchaseDateSource || fields?.dateSource;
+  receiptDateFallback = emailDateSource ? { date: form.elements.date.value, source: emailDateSource } : undefined;
   form.elements.date.max = today();
   if (p) for (const field of ['store', 'item', 'category', 'payment', 'returnBy', 'warrantyEnd', 'notes']) form.elements.namedItem(field).value = p[field] || '';
   form.elements.amount.value = p ? (p.cents / 100).toFixed(2) : fields?.amount || '';
   if (fields?.store) form.elements.store.value = fields.store;
-  if (fields) form.elements.namedItem('item').value = fields.store ? `Receipt from ${fields.store}` : 'Scanned receipt';
+  if (fields) form.elements.namedItem('item').value = fields.item || (fields.store ? `Receipt from ${fields.store}` : 'Scanned receipt');
   if (email && fields) {
-    if (fields.item) form.elements.namedItem('item').value = fields.item;
     form.elements.notes.value = fields.notes || '';
-    form.elements.warrantyEnd.value = fields.warrantyEnd || '';
+    form.elements.payment.value = fields.payment || '';
   }
-  if (CATEGORIES.includes(fields?.category)) form.elements.category.value = fields.category;
+  if (categoryNames.includes(fields?.category)) form.elements.category.value = fields.category;
   if (fields?.returnBy) form.elements.returnBy.value = fields.returnBy;
-  $('receipt-form-options').open = !fields || Boolean(fields.returnBy || (email && (fields.notes || fields.warrantyEnd)));
+  if (fields?.warrantyEnd) form.elements.warrantyEnd.value = fields.warrantyEnd;
+  $('receipt-form-options').open = settings.values.expandReceiptDetails || !fields ||
+    Boolean(fields.returnBy || fields.warrantyEnd || (email && (fields.notes || fields.payment)));
   $('receipt-form-guidance').textContent = fields ?
     'Compare the suggested fields with the original. Save the purchase to clear its review reminder.' :
-    image ? 'Enter the purchase details and save to clear this receipt’s review reminder.' : 'Enter the details from your purchase.';
+    pdf && image ? 'No receipt details could be read from this PDF. Use the original PDF to enter them manually.' :
+      image ? 'Enter the purchase details and save to clear this receipt’s review reminder.' : 'Enter the details from your purchase.';
+  if (image?.review?.possibleDuplicate) {
+    $('receipt-form-guidance').textContent = 'A purchase with the same merchant, date, and amount is already saved. Compare it before adding this receipt.';
+  }
+  if (receiptDateFallback) $('receipt-form-guidance').textContent += ' Purchase date uses the ' +
+    emailDateLabel(receiptDateFallback.source).toLowerCase() + '.';
   const photoDetails = $('receipt-form-photo');
   const photo = $('receipt-form-photo-image');
   photoDetails.hidden = !receiptImageId && !receiptEmailId;
-  photoDetails.open = Boolean(fields && !photoDetails.hidden);
-  photoDetails.querySelector('summary').textContent = receiptEmailId ? 'Original email' : 'Original receipt';
-  photo.hidden = !receiptImageId;
+  photoDetails.open = Boolean((fields || pdf) && !photoDetails.hidden);
+  photoDetails.querySelector('summary').textContent = receiptEmailId ? 'Original email' : pdf ? 'Original PDF' : 'Original receipt';
+  photo.hidden = !receiptImageId || pdf;
   $('email-preview').textContent = fields?.preview || '';
   $('email-preview').hidden = !fields?.preview;
-  $('email-download').hidden = !receiptEmailId;
+  const download = $('email-download');
+  const documentId = receiptEmailId || (pdf && receiptImageId);
+  download.hidden = !documentId;
+  download.textContent = pdf ? 'Download original PDF' : 'Download original email';
+  download.download = pdf ? 'receipt.pdf' : 'confirmation.eml';
   if (receiptUploadUrl) URL.revokeObjectURL(receiptUploadUrl);
   receiptUploadUrl = image?.localFile ? URL.createObjectURL(image.localFile) : undefined;
-  if (receiptEmailId) $('email-download').href = receiptUploadUrl || receiptImageUrl(receiptEmailId);
-  else $('email-download').removeAttribute('href');
-  receiptDialog.classList.toggle('receipt-review', photoDetails.open);
-  if (receiptImageId) photo.src = receiptUploadUrl || receiptImageUrl(receiptImageId);
+  if (documentId) download.href = receiptUploadUrl || receiptImageUrl(documentId);
+  else download.removeAttribute('href');
+  receiptDialog.classList.toggle('receipt-edit', Boolean(p));
+  receiptDialog.classList.toggle('receipt-review', !p && photoDetails.open);
+  receiptDialog.classList.toggle('receipt-pdf-review', pdf);
+  const pdfPreview = $('receipt-pdf-preview');
+  pdfPreview.hidden = !pdf;
+  pdfPreview.replaceChildren();
+  if (pdf) pdfPreview.append(receiptPdfPreview(receiptImageId, receiptUploadUrl, Boolean(image)));
+  if (!photo.hidden) photo.src = receiptUploadUrl || receiptImageUrl(receiptImageId);
   else photo.removeAttribute('src');
-  $('dialog-title').textContent = p ? 'Edit Receipt' : fields ? 'Review Receipt' : 'Add Receipt Manually';
+  $('dialog-title').textContent = p ? 'Edit Receipt' : fields || pdf ? 'Review Receipt' : 'Add Receipt Manually';
   $('save-button').textContent = p ? 'Save Changes' : 'Save Receipt';
+  if (draft) {
+    for (const name of ['store', 'item', 'date', 'amount', 'category', 'returnBy', 'warrantyEnd']) {
+      if (draft[name] === null) continue;
+      const input = form.elements.namedItem(name);
+      input.value = input.maxLength > 0 ? draft[name].slice(0, input.maxLength) : draft[name];
+    }
+    $('receipt-form-guidance').textContent = 'Review the suggested changes before saving.';
+  }
   receiptDialog.showModal();
   const missing = fields && ['store', 'date', 'amount'].find(name => !form.elements.namedItem(name).value);
   form.elements.namedItem(missing || 'store').focus();
 }
 
 function closeForm() {
-  if (saving) return;
+  if (saving || deletingReviewedUpload) return;
   receiptDialog.close();
   editingId = null;
 }
@@ -598,15 +929,24 @@ function formData() {
 
 async function saveForm(event) {
   event.preventDefault();
-  if (saving) return;
+  if (saving || deletingReviewedUpload) return;
   const data = formData();
-  const error = validatePurchase(data);
+  const error = validatePurchase(data, categoryNames);
   if (error) { $('form-error').textContent = error; $('form-error').hidden = false; const missing = [...form.querySelectorAll('[required]')].find(input => !input.value.trim()); if (missing) missing.focus(); return; }
   const previous = purchases.find(p => p.id === editingId);
   const record = { ...previous, id: editingId || (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`), store: data.store, item: data.item, date: data.date, cents: centsFromInput(data.amount), category: data.category, payment: data.payment, returnBy: data.returnBy, warrantyEnd: data.warrantyEnd, notes: data.notes, returned: previous?.returned || false, ...(receiptImageId && { receiptImageId }) };
-  record.countTowardsBudget = form.elements.countTowardsBudget.checked;
+  record.countTowardsBudget = data.budgetMode !== 'none';
+  const excludedBudgets = data.budgetMode === 'selected'
+    ? budgets.choices() ? [...$('purchase-budget-choices').querySelectorAll('input:checked')].map(input => input.value)
+      : previous?.excludedBudgetIds || []
+    : [];
+  if (excludedBudgets.length) record.excludedBudgetIds = excludedBudgets;
+  else delete record.excludedBudgetIds;
   if (!editingId) record.addedAt = receiptUploadedAt || new Date().toISOString();
   if (receiptEmailId) record.receiptEmailId = receiptEmailId;
+  if (receiptDateFallback?.date === data.date) record.purchaseDateSource = receiptDateFallback.source;
+  else delete record.purchaseDateSource;
+  if (receiptFileType) record.receiptFileType = receiptFileType;
   const policyDocumentIds = policies.selectedIds(previous?.policyDocumentIds);
   if (policyDocumentIds.length) record.policyDocumentIds = policyDocumentIds;
   else delete record.policyDocumentIds;
@@ -624,10 +964,23 @@ async function saveForm(event) {
   showNotice(wasEditing ? 'Receipt updated successfully.' : 'Receipt added successfully.');
 }
 
-function detailField(label, value, full = false) {
-  const field = make('div', `detail-field${full ? ' full' : ''}`);
+function detailField(label, value) {
+  const field = make('div', 'detail-field');
   field.append(make('small', '', label), make('strong', '', value || '—'));
   return field;
+}
+
+async function saveReturnStatus(id, status) {
+  const next = purchases.map(item => {
+    if (item.id !== id) return item;
+    const updated = { ...item, returned: status !== 'open' };
+    if (updated.returned) updated.refundStatus = status;
+    else delete updated.refundStatus;
+    return updated;
+  });
+  if (!await persist(next)) return false;
+  render();
+  return true;
 }
 
 function returnStatusForm(p) {
@@ -655,18 +1008,10 @@ function returnStatusForm(p) {
     event.preventDefault();
     if (saving || select.value === savedStatus) return;
     const status = select.value;
-    const next = purchases.map(item => {
-      if (item.id !== p.id) return item;
-      const updated = { ...item, returned: status !== 'open' };
-      if (updated.returned) updated.refundStatus = status;
-      else delete updated.refundStatus;
-      return updated;
-    });
     select.disabled = save.disabled = true;
     feedback.textContent = 'Saving status…';
-    if (await persist(next)) {
+    if (await saveReturnStatus(p.id, status)) {
       savedStatus = status;
-      render();
       feedback.textContent = 'Status saved.';
     } else {
       const notice = $('notice');
@@ -682,61 +1027,112 @@ function returnStatusForm(p) {
   return form;
 }
 
-async function openDetail(id, showReceipt = false) {
+function renderLinkedCoverage(host = $('detail-linked-coverage'), purchaseId = host?.dataset.purchaseId) {
+  if (!host) return;
+  host.replaceChildren();
+  const plans = purchaseId ? coverage.list().filter(item => item.purchaseId === purchaseId) : [];
+  host.hidden = !plans.length;
+  for (const plan of plans) {
+    const button = make('button', 'button secondary', [plan.plan, plan.ends && 'Expires ' + dateLabel(plan.ends, true)].filter(Boolean).join(' · '));
+    button.type = 'button';
+    button.addEventListener('click', () => coverage.openById(plan.id));
+    host.append(button);
+  }
+}
+
+async function openDetail(id, showReceipt = false, fromLibrary = false) {
   const purchase = purchases.find(item => item.id === id);
   if (!purchase) return;
   const p = await privatePurchase(purchase);
   if (!p || detailDialog.open) return;
+  const pdf = p.receiptFileType === 'application/pdf';
+  const previewVerified = showReceipt && pdf && await requireSensitiveAccess('library');
+  if (detailDialog.open) return;
+  detailDialog.classList.toggle('receipt-detail', showReceipt);
   const host = $('detail-content'); host.replaceChildren();
+  const header = make('div', 'dialog-heading detail-header');
+  const title = make('h2', '', purchaseLabel(p)); title.id = 'detail-title';
+  const navigation = make('div', 'dialog-navigation');
+  const back = make('button', 'button secondary', 'Back');
+  back.type = 'button';
+  back.hidden = !fromLibrary;
+  back.addEventListener('click', () => detailDialog.close());
+  const close = make('button', 'close-button', '×');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Close receipt details');
+  close.addEventListener('click', () => {
+    detailDialog.close();
+    if (fromLibrary) receiptLibrary.close();
+  });
+  navigation.append(back, close);
+  header.append(title, navigation);
   const body = make('div', 'detail-body');
-  const title = make('h2', '', p.item); title.id = 'detail-title';
   const fields = make('div', 'detail-grid');
-  fields.append(detailField('Total', money(p.cents)), detailField('Purchase date', dateLabel(p.date, true)), detailField('Category', p.category), detailField('Payment method', p.payment), detailField('Return deadline', p.returnBy ? dateLabel(p.returnBy, true) : ''), detailField('Warranty expiration', p.warrantyEnd ? dateLabel(p.warrantyEnd, true) : ''), detailField('Notes', p.notes, true));
-  body.append(title, make('p', 'detail-store', p.store), fields, returnStatusForm(p));
-  if (p.receiptEmailId) {
-    const original = make('a', 'button secondary', 'Download original email');
-    original.href = receiptImageUrl(p.receiptEmailId);
-    original.download = 'confirmation.eml';
-    original.addEventListener('click', downloadSensitive);
-    body.append(original);
+  const date = [dateLabel(p.date, true), emailDateLabel(p.purchaseDateSource)].filter(Boolean).join(' · ');
+  const notes = make('div', 'detail-field full');
+  notes.append(make('small', '', 'Notes'), renderPurchaseNotes(p.notes));
+  fields.append(detailField('Total', money(p.cents)), detailField('Purchase date', date), detailField('Category', p.category), detailField('Payment method', p.payment), detailField('Return deadline', p.returnBy ? dateLabel(p.returnBy, true) : ''), detailField('Warranty expiration', p.warrantyEnd ? dateLabel(p.warrantyEnd, true) : ''), notes);
+  body.append(make('p', 'detail-store', p.store), fields, returnStatusForm(p));
+  const documentId = p.receiptEmailId || (pdf && p.receiptImageId);
+  const documentActions = make('div', 'receipt-library-actions');
+  const addCoverage = make('button', 'button secondary', 'Link warranty or protection plan');
+  addCoverage.type = 'button';
+  addCoverage.addEventListener('click', () => coverage.openForPurchase(p.id));
+  documentActions.append(addCoverage);
+  if (documentId) {
+    const original = make('a', 'button secondary', pdf ? 'Download original PDF' : 'Download original email');
+    original.href = receiptImageUrl(documentId);
+    original.download = pdf ? 'receipt.pdf' : 'confirmation.eml';
+    original.addEventListener('click', event => downloadSensitive(event, 'library'));
+    documentActions.append(original);
   }
+  body.append(documentActions);
+  const linkedCoverage = make('div', 'receipt-library-actions');
+  linkedCoverage.id = 'detail-linked-coverage';
+  linkedCoverage.dataset.purchaseId = p.id;
+  body.append(linkedCoverage);
+  if (pdf) body.append(receiptPdfPreview(p.receiptImageId, undefined, previewVerified));
   const linkedPolicies = policies.linkedDocuments(p);
   if (linkedPolicies) body.append(linkedPolicies);
-  let photo;
-  if (p.receiptImageId) {
-    photo = make('img', 'receipt-photo');
+  if (p.receiptImageId && !pdf) {
+    const photo = make('img', 'receipt-photo');
     photo.src = receiptImageUrl(p.receiptImageId);
     photo.alt = 'Original receipt photo';
-    photo.tabIndex = -1;
     body.append(photo);
   }
   const actions = make('div', 'detail-actions');
-  const close = make('button', 'button secondary', 'Close'); close.type = 'button'; close.addEventListener('click', () => detailDialog.close());
   const edit = make('button', 'button primary', 'Edit'); edit.type = 'button'; edit.addEventListener('click', () => { if (!saving) { detailDialog.close(); openForm(p); } });
-  const remove = make('button', 'button danger', 'Delete'); remove.type = 'button'; remove.addEventListener('click', () => { if (!saving) deletePurchase(p); });
-  actions.append(close, edit, remove); host.append(body, actions); detailDialog.showModal();
-  if (showReceipt) photo?.focus();
+  const remove = make('button', 'button danger', 'Delete'); remove.type = 'button'; remove.addEventListener('click', () => { if (!saving) deletePurchase(p, showReceipt, fromLibrary); });
+  actions.append(remove, edit);
+  host.append(header, body, actions);
+  renderLinkedCoverage();
+  detailDialog.showModal();
+  detailDialog.scrollTop = 0;
+  (fromLibrary ? back : close).focus({ preventScroll: true });
 }
 
-function deletePurchase(p) {
+function deletePurchase(p, showReceipt = false, fromLibrary = false) {
   const fromDetails = detailDialog.open;
+  detailDialog.classList.remove('receipt-detail');
   const host = $('detail-content'); host.replaceChildren();
+  const header = make('div', 'dialog-heading');
   const body = make('div', 'detail-body');
   const title = make('h2', '', 'Delete purchase?'); title.id = 'detail-title';
+  header.append(title);
   const message = `Remove “${p.item}” from your purchase history? This cannot be undone.`;
-  body.append(title, make('p', 'detail-store', p.receiptImageId || p.receiptEmailId
+  body.append(make('p', 'detail-store', p.receiptImageId || p.receiptEmailId
     ? `${message} Its receipt will also be deleted unless another purchase uses it.` : message));
   const error = make('p', 'form-error');
   error.setAttribute('role', 'alert');
   error.hidden = true;
   body.append(error);
-  const actions = make('div', 'detail-actions');
+  const actions = make('div', 'dialog-actions');
   const cancel = make('button', 'button secondary', 'Keep Purchase'); cancel.type = 'button';
   cancel.addEventListener('click', () => {
     detailDialog.close();
-    if (fromDetails) openDetail(p.id);
+    if (fromDetails) openDetail(p.id, showReceipt, fromLibrary);
   });
-  const confirmDelete = make('button', 'button danger', 'Delete Purchase'); confirmDelete.type = 'button';
+  const confirmDelete = make('button', 'button danger confirm-delete', 'Delete Purchase'); confirmDelete.type = 'button';
   confirmDelete.addEventListener('click', async () => {
     cancel.disabled = confirmDelete.disabled = true;
     error.hidden = true;
@@ -754,7 +1150,7 @@ function deletePurchase(p) {
     detailDialog.close(); render(); showNotice('Purchase deleted. Dashboard totals updated.');
     void receiptLibrary.refresh().catch(() => {});
   });
-  actions.append(cancel, confirmDelete); host.append(body, actions);
+  actions.append(cancel, confirmDelete); host.append(header, body, actions);
   if (!fromDetails) detailDialog.showModal();
   cancel.focus();
 }
@@ -777,13 +1173,95 @@ async function exportData() {
 
 document.querySelectorAll('[data-close-form]').forEach(button => button.addEventListener('click', closeForm));
 const receiptLibrary = setupReceiptLibrary({
-  openPurchase: openDetail,
+  getAutoCropDefault: () => settings.values.autoCrop,
+  openPurchase: id => openDetail(id, true, true),
   linkedPurchase: id => purchases.find(purchase => purchase.receiptImageId === id || purchase.receiptEmailId === id),
+  linkedCoverage: id => coverage.list().find(plan => plan.sourceReceiptId === id),
+  openCoverage: id => coverage.openById(id, { fromLibrary: true, closeLibrary: () => receiptLibrary.close() }),
   useReceipt: (image, fields) => openForm(null, image, fields),
   enterManually: () => openForm(),
   onEntriesChange: renderAttention,
+  async onRefundImported(id, open) {
+    await refunds.load();
+    render();
+    showNotice('Refund email saved.');
+    if (open) {
+      location.hash = 'refunds';
+      setView('refunds');
+      refunds.open(id);
+    }
+  },
+  async onLinksChange() {
+    await Promise.all([load(false), coverage.refresh()]);
+    render();
+  },
+});
+setupAssistant({
+  getDefaultView: () => settings.values.scoutView,
+  saveReceipts: receiptLibrary.saveReceipts,
+  purchaseSpending: refunds.spending,
+  getPurchases: () => {
+    if (!purchaseVersion) throw new Error('Saved purchases are unavailable. Reopen PurchasePilot and try again.');
+    return purchases;
+  },
+  open: destination => {
+    const view = destination === 'receipts' ? 'purchases' : destination === 'coverage' ? 'warranties' : destination;
+    location.hash = view;
+    setView(view);
+    if (destination === 'receipts') $('open-receipt-library').click();
+    if (destination === 'coverage') $('import-coverage').click();
+  },
+  add: plan => openForm(null, null, null, plan),
+  edit: (purchase, plan) => openForm(purchase, null, null, plan),
+  detail: purchase => openDetail(purchase.id),
+  delete: deletePurchase,
+  async refund(purchase, status) {
+    if (!purchases.includes(purchase)) throw new Error('That purchase changed. Ask again to review the updated record.');
+    if (!await saveReturnStatus(purchase.id, status)) {
+      throw new Error($('notice').classList.contains('error') ? $('notice').textContent : 'Could not save the return status.');
+    }
+    return 'Return status saved.';
+  },
+  budget: plan => {
+    location.hash = 'budgets';
+    setView('budgets');
+    if (!budgets.openEditor(plan.period, plan)) return 'Open Budgets to review your current limits.';
+  },
+  export: exportData,
 });
 $('receipt-form').addEventListener('submit', saveForm);
+form.elements.budgetMode.addEventListener('change', updateBudgetExclusions);
+$('purchase-link-warranty').addEventListener('click', () => {
+  if (editingId && !saving) coverage.openForPurchase(editingId);
+});
+receiptDialog.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
+  const modified = event.ctrlKey || event.metaKey;
+  const key = event.key.toLowerCase();
+  const fieldEnter = !modified && key === 'enter' && event.target instanceof HTMLInputElement;
+  if (!fieldEnter && !(modified && (key === 's' || key === 'enter'))) return;
+  event.preventDefault();
+  if (!event.repeat && !saving && !deletingReviewedUpload) form.requestSubmit($('save-button'));
+});
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) ||
+      $('app-shell').hidden || document.querySelector('dialog[open]')) return;
+  const key = event.key.toLowerCase();
+  if (key !== 'f' && key !== 'n') return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (key === 'n') {
+    $('add-receipt').click();
+  } else {
+    if (currentView !== 'purchases') {
+      location.hash = 'purchases';
+      setView('purchases');
+    }
+    const search = $('purchase-search');
+    search.focus();
+    search.select();
+  }
+});
 $('edit-history').addEventListener('click', () => {
   editingHistory = !editingHistory;
   renderTable();
@@ -815,7 +1293,32 @@ $('history-editor').addEventListener('cancel', event => { if (saving) event.prev
 $('cancel-history-edit').addEventListener('click', () => $('history-editor').close());
 $('export-data').addEventListener('click', exportData);
 $('email-download').addEventListener('click', event => {
-  if (!receiptUploadUrl) void downloadSensitive(event);
+  if (!receiptUploadUrl) void downloadSensitive(event, 'library');
+});
+$('receipt-coverage-review').addEventListener('click', () => {
+  const id = receiptEmailId || (receiptFileType === 'application/pdf' && receiptImageId);
+  if (id) void coverage.openFromReceipt(id);
+});
+$('delete-reviewed-upload').addEventListener('click', async event => {
+  const id = reviewedUploadId;
+  if (!id || saving || deletingReviewedUpload) return;
+  const button = event.currentTarget;
+  const saveButton = $('save-button');
+  deletingReviewedUpload = button.disabled = saveButton.disabled = true;
+  $('form-error').hidden = true;
+  let deleted;
+  try {
+    deleted = await receiptLibrary.deleteUpload(id);
+  } catch (error) {
+    $('form-error').textContent = error.message || 'Could not delete this upload.';
+    $('form-error').hidden = false;
+  } finally {
+    deletingReviewedUpload = button.disabled = saveButton.disabled = false;
+  }
+  if (deleted) {
+    closeForm();
+    showNotice('Receipt upload deleted.');
+  }
 });
 $('view-account-email').addEventListener('click', async () => {
   if (!await requireSensitiveAccess()) return;
@@ -864,6 +1367,9 @@ $('sign-out').addEventListener('click', async event => {
   }
 });
 $('purchase-search').addEventListener('input', renderTable);
+for (const card of document.querySelectorAll('[data-dashboard-summary]')) {
+  card.addEventListener('click', () => openDashboardSummary(card.dataset.dashboardSummary));
+}
 $('category-filter').addEventListener('change', renderTable);
 $('purchase-sort').addEventListener('change', renderTable);
 $('purchase-period').addEventListener('change', updatePurchasePeriod);
@@ -881,31 +1387,231 @@ document.addEventListener('click', event => {
   if (button) openDetail(button.dataset.open, button.hasAttribute('data-show-receipt'));
 });
 window.addEventListener('hashchange', () => {
-  setView(location.hash.slice(1));
+  setView(location.hash.slice(1) || settings.values.startupView);
   if (currentView === 'policies') void policies.refresh();
 });
 receiptDialog.addEventListener('close', () => {
   editingId = null;
+  reviewedUploadId = undefined;
   if (receiptUploadUrl) {
     URL.revokeObjectURL(receiptUploadUrl);
     receiptUploadUrl = undefined;
   }
   $('receipt-form-photo-image').removeAttribute('src');
+  $('receipt-pdf-preview').replaceChildren();
   $('email-download').removeAttribute('href');
   $('email-preview').textContent = '';
 });
-receiptDialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+receiptDialog.addEventListener('cancel', event => { if (saving || deletingReviewedUpload) event.preventDefault(); });
 detailDialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+
+const gmailForm = $('gmail-connect-form');
+const gmailStatus = $('gmail-settings-status');
+const gmailDisconnect = $('gmail-disconnect');
+let gmailSyncTimer;
+let syncingGmail = false;
+
+const localEmailStatus = $('local-email-status');
+const shortcutButton = $('setup-gmail-shortcut');
+const shortcutStatus = $('gmail-shortcut-status');
+function localEmailMessage(message) {
+  localEmailStatus.textContent = message;
+  localEmailStatus.hidden = !message;
+}
+
+shortcutButton.addEventListener('click', async () => {
+  shortcutButton.disabled = true;
+  shortcutStatus.hidden = false;
+  try {
+    const response = await fetchAccountData('/api/email-import/gmail-shortcut', { method: 'POST' });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not set up the Gmail button.');
+    shortcutStatus.textContent = 'In chrome://extensions, enable Developer mode, choose Load unpacked, and select ' + result.path + '. Then click PurchasePilot in Chrome’s toolbar while Gmail is open.';
+  } catch (error) {
+    shortcutStatus.textContent = error.message;
+  } finally {
+    shortcutButton.disabled = false;
+  }
+});
+
+$('open-email-import-folder').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const response = await fetchAccountData('/api/email-import/folder', { method: 'POST' });
+    if (!response.ok) throw new Error('Could not open the import folder.');
+    localEmailMessage('Import folder opened. Put the downloaded .eml file there.');
+  } catch (error) {
+    localEmailMessage(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function syncLocalEmails() {
+  let retry = true;
+  try {
+    if (saving) return;
+    const response = await fetchAccountData('/api/email-import/scan', { method: 'POST' });
+    if (!response.ok) throw new Error('The import folder could not be read. PurchasePilot will try again.');
+    const result = await response.json();
+    retry = result.available;
+    $('local-email-settings').hidden = !result.available;
+    shortcutButton.hidden = !['setup', 'enabled'].includes(result.gmailShortcut);
+    shortcutButton.textContent = result.gmailShortcut === 'enabled' ? 'Open Chrome extension folder' : 'Set up Gmail button';
+    if (result.gmailShortcut === 'unavailable') {
+      shortcutStatus.hidden = false;
+      shortcutStatus.textContent = 'The Gmail shortcut is connected to another PurchasePilot account on this device.';
+    }
+    if (result.imported || result.purchases || result.refunds || result.duplicates) {
+      const messages = [];
+      if (result.purchases) {
+        await load(false);
+        render();
+        messages.push(result.purchases === 1 ? 'Purchase saved from Gmail.' : `${result.purchases} purchases saved from Gmail.`);
+      }
+      if (result.refunds) {
+        await refunds.load();
+        render();
+        messages.push(result.refunds === 1 ? 'Refund email imported.' : result.refunds + ' refund emails imported.');
+      }
+      if (result.duplicates) messages.push(result.duplicates === 1 ? 'Skipped a duplicate email. PurchasePilot already received it.' :
+        `Skipped ${result.duplicates} duplicate emails.`);
+      if (result.possibleDuplicates) messages.push('Check Pending Receipts for possible duplicate purchases.');
+      if (result.imported) await announceEmailReview(result.reviewIds);
+      const otherPending = result.imported - (result.possibleDuplicates || 0);
+      localEmailMessage([...messages, ...(otherPending ? [otherPending === 1 ?
+        'One email needs review.' : otherPending + ' emails need review.'] : [])].join(' '));
+      if (messages.length) showNotice(messages.join(' '));
+    } else if (result.unreadable) {
+      localEmailMessage(`Could not read ${result.unreadable} ${result.unreadable === 1 ? 'file' : 'files'}. Use an original .eml file up to 12 MiB.`);
+    } else if (result.pending) {
+      localEmailMessage('Waiting for the email file to finish downloading…');
+    } else if (localEmailStatus.textContent.startsWith('Waiting') || localEmailStatus.textContent.startsWith('Could not read')) {
+      localEmailMessage('');
+    }
+  } catch (error) {
+    $('local-email-settings').hidden = false;
+    localEmailMessage(error.message);
+  } finally {
+    if (retry) setTimeout(syncLocalEmails, 2000);
+  }
+}
+
+function renderGmailConnection({ available, connected, installUrl }) {
+  gmailForm.hidden = !available || connected;
+  gmailDisconnect.hidden = !connected;
+  const install = $('gmail-install');
+  install.hidden = !installUrl || connected;
+  if (installUrl) install.href = installUrl;
+  else install.removeAttribute('href');
+  gmailStatus.textContent = connected ? 'Gmail is connected.' :
+    available ? 'Open the add-on in Gmail and select Get pairing code.' :
+      'Gmail pairing will be available once the PurchasePilot connector and add-on are deployed.';
+}
+
+async function requestGmailConnection(options) {
+  const response = await fetchAccountData('/api/gmail/connection', options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Could not update Gmail.');
+  renderGmailConnection(result);
+}
+
+gmailForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = $('gmail-connect');
+  const input = $('gmail-code');
+  if (button.disabled) return;
+  button.disabled = input.disabled = true;
+  gmailStatus.textContent = 'Connecting to Gmail…';
+  try {
+    await requestGmailConnection({
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: input.value }),
+    });
+    gmailForm.reset();
+    void syncGmailReceipts();
+  } catch (error) {
+    gmailStatus.textContent = error.message;
+  } finally {
+    button.disabled = input.disabled = false;
+  }
+});
+gmailDisconnect.addEventListener('click', async () => {
+  if (gmailDisconnect.disabled || !window.confirm('Disconnect Gmail and remove any emails still waiting to sync? Receipts already in PurchasePilot will stay in your library.')) return;
+  gmailDisconnect.disabled = true;
+  try {
+    await requestGmailConnection({ method: 'DELETE' });
+    clearTimeout(gmailSyncTimer);
+  } catch (error) {
+    gmailStatus.textContent = error.message;
+  } finally {
+    gmailDisconnect.disabled = false;
+  }
+});
+
+$('email-review-link').addEventListener('click', event => {
+  event.preventDefault();
+  void receiptLibrary.reviewEmails([...emailReviewIds]);
+});
+
+async function announceEmailReview(ids = []) {
+  await receiptLibrary.refresh().catch(() => {});
+  for (const id of ids) emailReviewIds.add(id);
+  renderAttention();
+}
+
+async function syncGmailReceipts() {
+  if (syncingGmail) return;
+  clearTimeout(gmailSyncTimer);
+  if (saving) {
+    gmailSyncTimer = setTimeout(syncGmailReceipts, 2000);
+    return;
+  }
+  syncingGmail = true;
+  let enabled = true;
+  try {
+    const response = await fetchAccountData('/api/gmail/import', { method: 'POST' });
+    if (!response.ok) return;
+    const result = await response.json();
+    enabled = result.enabled;
+    if (result.disconnected) await requestGmailConnection();
+    const messages = [];
+    if (result.purchases || result.refunds) {
+      await Promise.all([result.purchases && load(false), result.refunds && refunds.load()]);
+      render();
+      if (result.purchases) messages.push(result.purchases === 1 ? 'Purchase saved from Gmail.' : `${result.purchases} purchases saved from Gmail.`);
+      if (result.refunds) messages.push(result.refunds === 1 ? 'Refund email imported from Gmail.' : `${result.refunds} refund emails imported from Gmail.`);
+    }
+    if (result.imported) {
+      await announceEmailReview(result.reviewIds);
+    }
+    if (result.possibleDuplicates) messages.push('Check Pending Receipts for possible duplicate purchases.');
+    if (messages.length) showNotice(messages.join(' '));
+  } catch {
+    // The next sync can retry a receipt that could not be pulled or acknowledged.
+  } finally {
+    syncingGmail = false;
+    if (enabled) gmailSyncTimer = setTimeout(syncGmailReceipts, 30_000);
+  }
+}
+
 try {
   const account = await loadAccount();
   if (account) {
     $('account-name').textContent = account.username;
     $('settings-email').value = account.email || '';
     setMfaEnabled(account.mfaEnabled);
-    await Promise.all([load(account.importLegacy), policies.refresh(), coverage.refresh(), budgets.load(), receiptLibrary.loadEntries().catch(() => {})]);
+    await Promise.all([load(account.importLegacy), policies.refresh(), coverage.refresh(), budgets.load(), settings.load(),
+      loadAttentionDismissals(), refunds.load(), receiptLibrary.loadEntries().catch(() => {})]);
+    applyCategoryOptions(await loadCategoryOptions());
+    $('purchase-sort').value = settings.values.purchaseSort;
     render();
-    setView(location.hash.slice(1));
+    setView(location.hash.slice(1) || settings.values.startupView);
     $('app-shell').hidden = false;
+    void requestGmailConnection().catch(() => { gmailStatus.textContent = 'Could not load the Gmail connection.'; });
+    void syncGmailReceipts();
+    void syncLocalEmails();
   }
 } catch {
   $('account-startup-error').hidden = false;

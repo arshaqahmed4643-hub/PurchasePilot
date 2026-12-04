@@ -1,0 +1,12 @@
+From: U.S. Bank Alerts <alerts@usbank.example>
+To: Sample Customer <customer@example.test>
+Subject: Card not present transaction alert
+Date: Wed, 05 Nov 2025 11:30:00 -0500
+Content-Type: text/plain; charset=UTF-8
+
+A purchase was made without the physical card present.
+
+Merchant: IKEA
+Transaction Amount: 269.00 USD
+Transaction Date/Time: November 4, 2025 at 8:20 PM ET
+Posting Date: November 5, 2025

@@ -1,0 +1,16 @@
+From: Wells Fargo Alerts <alerts@wellsfargo.example>
+To: Sample Customer <customer@example.test>
+Subject: Credit card purchase alert
+Date: Tue, 04 Nov 2025 08:05:00 -0500
+Content-Type: text/plain; charset=UTF-8
+
+A purchase exceeded the $100.00 notification threshold for your
+credit card ending in 1234.
+
+Purchase Amount:
+$148.66
+Merchant Name:
+OLD NAVY
+Purchase Date:
+11/02/2025
+Alert Threshold: $100.00

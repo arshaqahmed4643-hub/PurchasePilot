@@ -1,0 +1,10 @@
+From: Capital One <alerts@capitalone.example>
+To: Sample Customer <customer@example.test>
+Subject: Instant Purchase Notification
+Date: Tue, 04 Nov 2025 10:30:00 -0500
+Content-Type: text/plain; charset=UTF-8
+
+A purchase of $18.42 was made on your Capital One card ending in 1234
+on Monday, November 3, 2025 at PANERA BREAD.
+
+If you recognize this purchase, you're all set.

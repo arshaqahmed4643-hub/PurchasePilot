@@ -1,0 +1,15 @@
+From: Washington Trust Alerts <alerts@washtrust.example>
+To: Sample Customer <customer@example.test>
+Subject: Debit Card Transaction Alert
+Date: Wed, 05 Nov 2025 10:30:00 -0500
+Content-Type: text/plain; charset=UTF-8
+
+Your debit card ending in 1234 was used at a merchant.
+
+Transaction type: Purchase
+Merchant: Ocean State Market
+Transaction Amount (USD): 72.08
+Purchase Date: 11/03/2025
+Posting Date: 11/04/2025
+Merchant Category: Supermarkets
+Balance: $564.23

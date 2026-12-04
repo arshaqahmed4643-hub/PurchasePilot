@@ -21,6 +21,7 @@ const anonymousHash = randomBytes(64);
 const mfaLifetime = 5 * 60 * 1000;
 const sensitiveLifetime = 10 * 60 * 1000;
 const libraryLifetime = 60 * 60 * 1000;
+const cardViewLifetime = 60 * 60 * 1000;
 const mfaAttemptLimit = 5;
 
 function sessionToken(req) {
@@ -106,6 +107,10 @@ export function openAccounts(dataDir, deviceStorage) {
       failures INTEGER NOT NULL DEFAULT 0,
       reset_at INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS gmail_demo_owner (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      account_id INTEGER NOT NULL
+    );
   `);
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -123,6 +128,8 @@ export function openAccounts(dataDir, deviceStorage) {
     throw error;
   }
   const find = db.prepare('SELECT id, username, salt, password_hash FROM accounts WHERE username = ? OR email = ?');
+  const readGmailDemoOwner = db.prepare('SELECT account_id FROM gmail_demo_owner WHERE id = 1');
+  const setGmailDemoOwner = db.prepare('INSERT OR IGNORE INTO gmail_demo_owner (id, account_id) VALUES (1, ?)');
   const profile = db.prepare('SELECT email FROM accounts WHERE id = ?');
   const emailOwner = db.prepare('SELECT id FROM accounts WHERE email = ?');
   const linkEmail = db.prepare('UPDATE accounts SET email = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM accounts WHERE email = ? AND id <> ?)');
@@ -139,6 +146,7 @@ export function openAccounts(dataDir, deviceStorage) {
   const challenges = new Map();
   const enrollments = new Map();
   const freshVerifications = new Map();
+  const cardVerifications = new Map();
   const stores = new Map();
   let activePasswordChecks = 0;
 
@@ -170,6 +178,9 @@ export function openAccounts(dataDir, deviceStorage) {
     }
     for (const [token, verification] of freshVerifications) {
       if (verification.accountId === account.id) freshVerifications.delete(token);
+    }
+    for (const [token, verification] of cardVerifications) {
+      if (verification.accountId === account.id) cardVerifications.delete(token);
     }
     for (const [token, session] of sessions) {
       if (session.id === account.id) {
@@ -292,6 +303,7 @@ export function openAccounts(dataDir, deviceStorage) {
     sessions.delete(token);
     if (token) sessionSecrets.delete(tokenDigest(token));
     freshVerifications.delete(token);
+    cardVerifications.delete(token);
     if (token) db.prepare('DELETE FROM remembered_sessions WHERE digest = ?').run(tokenDigest(token));
   }
 
@@ -355,7 +367,14 @@ export function openAccounts(dataDir, deviceStorage) {
     }, libraryLifetime);
   }
 
+  function cardAccessUntil(req, account) {
+    const verification = cardVerifications.get(sessionToken(req));
+    return verification?.accountId === account.id && verification.expires > Date.now() && hasMfa(account)
+      ? verification.expires : 0;
+  }
+
   function sensitiveAccess(req, account, scope = 'sensitive') {
+    if (scope === 'cards') return cardAccessUntil(req, account) > 0;
     if (!hasMfa(account)) return true;
     const verification = freshVerifications.get(sessionToken(req));
     return verification?.accountId === account.id &&
@@ -372,6 +391,9 @@ export function openAccounts(dataDir, deviceStorage) {
       if (!account) json(res, 401, { error: 'Sign in to continue.' });
       else {
         const scope = new URL(req.url, 'http://localhost').searchParams.get('scope');
+        if (scope === 'cards' && !hasMfa(account)) {
+          return json(res, 200, { allowed: false, needsPassword: false, setupRequired: true });
+        }
         const allowed = sensitiveAccess(req, account, scope);
         json(res, 200, { allowed, needsPassword: !allowed && !await stepUpSecret(req, account) });
       }
@@ -466,6 +488,7 @@ export function openAccounts(dataDir, deviceStorage) {
           throw new ApiError(401, 'Sign in to continue.');
         }
         if (!hasMfa(account)) {
+          if (data.scope === 'cards') throw new ApiError(403, 'Set up an authenticator to view saved cards.');
           json(res, 200, { allowed: true });
           return;
         }
@@ -511,7 +534,11 @@ export function openAccounts(dataDir, deviceStorage) {
               .run(encrypted, digest, account.id);
           } else sessionSecrets.set(digest, secret);
         }
-        grantVerification(token, account.id);
+        if (data.scope === 'cards') {
+          remember(cardVerifications, token, { accountId: account.id }, cardViewLifetime);
+        } else {
+          grantVerification(token, account.id);
+        }
         json(res, 200, { allowed: true });
         return;
       }
@@ -575,8 +602,14 @@ export function openAccounts(dataDir, deviceStorage) {
     auth,
     current,
     sensitiveAccess,
+    cardAccessUntil,
     hasMfa,
     storageFor,
+    gmailDemoOwner() { return readGmailDemoOwner.get()?.account_id; },
+    enableGmailDemo(account) {
+      setGmailDemoOwner.run(account.id);
+      return readGmailDemoOwner.get().account_id === account.id;
+    },
     close() {
       sessions.clear();
       challenges.clear();

@@ -1,0 +1,8 @@
+From: Navy Federal Credit Union Alerts <alerts@navyfederal.example>
+To: Sample Customer <customer@example.test>
+Subject: Credit card purchase notification
+Date: Tue, 04 Nov 2025 14:15:00 -0500
+Content-Type: text/plain; charset=UTF-8
+
+You made a $46.80 purchase at Harbor Fuel
+on November 4, 2025 with your credit card ending in 1234.

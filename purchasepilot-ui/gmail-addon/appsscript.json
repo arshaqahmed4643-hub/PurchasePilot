@@ -1,0 +1,23 @@
+{
+  "timeZone": "America/New_York",
+  "runtimeVersion": "V8",
+  "exceptionLogging": "NONE",
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/gmail.addons.execute",
+    "https://www.googleapis.com/auth/gmail.addons.current.message.action",
+    "https://www.googleapis.com/auth/script.external_request"
+  ],
+  "urlFetchWhitelist": ["https://example.com/gmail/"],
+  "addOns": {
+    "common": {
+      "name": "PurchasePilot",
+      "logoUrl": "https://example.com/purchasepilot-icon.png",
+      "homepageTrigger": { "runFunction": "showReceiptHome", "enabled": true }
+    },
+    "gmail": {
+      "contextualTriggers": [
+        { "unconditional": {}, "onTriggerFunction": "showReceiptCard" }
+      ]
+    }
+  }
+}

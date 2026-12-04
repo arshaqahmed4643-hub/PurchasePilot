@@ -1,0 +1,8 @@
+From: Chase Alerts <alerts@chase.example>
+To: Sample Customer <customer@example.test>
+Subject: Card purchase alert
+Date: Tue, 04 Nov 2025 10:30:00 -0500
+Content-Type: text/plain; charset=UTF-8
+
+Your credit card was used to make a purchase at Harbor Coffee
+for $8.50 on Nov. 3, 2025.

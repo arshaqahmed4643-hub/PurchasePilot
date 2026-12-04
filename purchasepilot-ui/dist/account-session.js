@@ -37,16 +37,19 @@ async function verifySensitiveAccess(scope) {
   let needsPassword = false;
   function showPassword(required) {
     document.getElementById('sensitive-password-label').hidden = password.disabled = !required;
-    document.getElementById('sensitive-description').textContent = required
-      ? 'Enter your password once to restore code-only verification on this device.'
-      : scope === 'library' ? 'Verification allows viewing and deleting receipts for one hour.' :
-        'Verification unlocks sensitive actions for 10 minutes.';
+    document.getElementById('sensitive-description').textContent = scope === 'cards'
+      ? (required ? 'Enter your password and a fresh authenticator code to unlock saved cards for one hour.' :
+        'Enter a fresh authenticator code to unlock saved cards for one hour.')
+      : required ? 'Enter your password once to restore code-only verification on this device.'
+        : scope === 'library' ? 'Verification allows viewing and deleting receipts for one hour.'
+          : 'Verification unlocks sensitive actions for 10 minutes.';
   }
   try {
     const response = await fetchAccountData('/api/account/sensitive-access?scope=' + scope);
     if (!response.ok) return false;
     const status = await response.json();
     if (status.allowed) return true;
+    if (status.setupRequired) return false;
     needsPassword = status.needsPassword;
   } catch {
     window.alert('Could not check verification. Try again.');
@@ -69,7 +72,7 @@ async function verifySensitiveAccess(scope) {
         const response = await fetchAccountData('/api/account/sensitive-access', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(Object.fromEntries(new FormData(form))),
+          body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), scope }),
         });
         if (!response.ok) {
           const result = await response.json();
@@ -96,10 +99,10 @@ async function verifySensitiveAccess(scope) {
   });
 }
 
-export async function downloadSensitive(event) {
+export async function downloadSensitive(event, scope) {
   event.preventDefault();
   const { href, download } = event.currentTarget;
-  if (!await requireSensitiveAccess()) return;
+  if (!await requireSensitiveAccess(scope)) return;
   const link = document.createElement('a');
   link.href = href;
   link.download = download;
