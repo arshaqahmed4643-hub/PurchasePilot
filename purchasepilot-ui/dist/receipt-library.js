@@ -1,10 +1,38 @@
 import { scanReceipt } from './receipt-ocr.js';
-import { dateLabel, money } from './model.js';
+import { RECEIPT_FILE_ACCEPT, RECEIPT_FILE_TYPES, receiptDisplay, receiptReview } from './model.js';
 import { cropReceipt } from './receipt-autocrop.js';
 import { fetchAccountData, requireSensitiveAccess } from './account-session.js';
 
 export function receiptImageUrl(id) {
   return `/api/receipts/${encodeURIComponent(id)}/image`;
+}
+
+export function receiptPdfPreview(id, localUrl, alreadyVerified = false) {
+  const container = document.createElement('div');
+  container.className = 'receipt-pdf-preview';
+  const frame = document.createElement('iframe');
+  frame.title = 'Original receipt PDF';
+  frame.className = 'receipt-pdf-frame';
+  const url = `/api/receipts/${encodeURIComponent(id)}/pdf`;
+  if (localUrl || alreadyVerified) {
+    frame.src = localUrl || url;
+    container.append(frame);
+    return container;
+  }
+  const show = document.createElement('button');
+  show.type = 'button';
+  show.className = 'button secondary';
+  show.textContent = 'Preview PDF';
+  frame.hidden = true;
+  show.addEventListener('click', async () => {
+    if (!await requireSensitiveAccess('library') || !container.closest('dialog[open]')) return;
+    frame.src = url;
+    frame.hidden = false;
+    show.hidden = true;
+    frame.focus();
+  });
+  container.append(show, frame);
+  return container;
 }
 
 async function readResponse(response, errorMessage) {
@@ -15,7 +43,8 @@ async function readResponse(response, errorMessage) {
   return response.json();
 }
 
-export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, enterManually, onEntriesChange }) {
+export function setupReceiptLibrary({ openPurchase, linkedPurchase, linkedCoverage, openCoverage,
+  useReceipt, enterManually, onEntriesChange, onLinksChange, onRefundImported, getAutoCropDefault }) {
   const get = id => document.getElementById(id);
   const dialog = get('receipt-library');
   const heading = get('receipt-library-title');
@@ -27,6 +56,9 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
   const pendingInfo = get('receipt-pending-info');
   const pendingHelp = get('receipt-pending-help');
   const status = get('receipt-library-status');
+  const batchPanel = get('receipt-batch');
+  const batchResults = get('receipt-batch-results');
+  const batch = [];
   const camera = get('receipt-camera');
   const liveCamera = get('receipt-camera-live');
   const cameraReview = get('receipt-camera-review');
@@ -39,6 +71,7 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
   const scanFilter = 'grayscale(1) contrast(1.4)';
   const capture = get('capture-receipt');
   const input = get('receipt-image-upload');
+  input.accept = RECEIPT_FILE_ACCEPT;
   const emailInput = get('receipt-email-upload');
   const reupload = get('reupload-receipt');
   const preview = get('receipt-image-preview');
@@ -46,10 +79,12 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
   const manual = get('enter-scanned-receipt');
   const openLinked = get('open-linked-purchase');
   const remove = get('delete-unlinked-receipt');
+  const deleteDialog = get('receipt-delete-dialog');
   let selected;
   let uploadPreview;
   let stream;
   let busy = false;
+  let uploadingBatch = false;
   let checkingAccess = false;
   let browsing = false;
   let viewingUnlinked = false;
@@ -64,6 +99,20 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
   let autoCropTried = false;
   let autoCropEnabled = true;
   let turns = 0;
+  let emailReviewQueue;
+
+  function rememberReview(entry, fields) {
+    const review = receiptReview(fields);
+    if (!Object.keys(review).length) return;
+    const update = item => item.id === entry.id ? { ...item, review: { ...item.review, ...review } } : item;
+    entries = entries?.map(update);
+    summary = summary?.map(update);
+    onEntriesChange();
+    void fetchAccountData(`/api/receipts/${entry.id}/review-preview`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ store: fields.store, amount: fields.amount, date: fields.date }),
+    }).catch(() => {});
+  }
 
   function setDisclosure(button, panel, expanded) {
     button.setAttribute('aria-expanded', String(expanded));
@@ -90,7 +139,7 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
     uploadPreview = undefined;
     selected = entry;
     get('receipt-image-actions').hidden = !entry;
-    preview.hidden = !entry || entry.type === 'message/rfc822';
+    preview.hidden = !entry || !entry.type.startsWith('image/');
     if (!preview.hidden) {
       if (entry.localFile) uploadPreview = URL.createObjectURL(entry.localFile);
       preview.src = uploadPreview || receiptImageUrl(entry.id);
@@ -99,8 +148,7 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
     const purchase = entry && linkedPurchase(entry.id);
     scan.hidden = manual.hidden = !!purchase;
     openLinked.hidden = !purchase;
-    remove.hidden = !entry || !!purchase || !browsing || !!entry.localFile;
-    for (const button of dialog.querySelectorAll('[data-image-id]')) button.setAttribute('aria-pressed', String(button.dataset.imageId === entry?.id));
+    remove.hidden = !entry || !!purchase || !!linkedCoverage(entry.id) || !browsing || !!entry.localFile;
   }
 
   async function loadEntries(full = false) {
@@ -113,18 +161,27 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
   }
 
   function renderEntries() {
-    const linked = (entries || []).filter(entry => linkedPurchase(entry.id));
-    const pending = (entries || []).filter(entry => !linkedPurchase(entry.id));
+    const linked = (entries || []).filter(entry => linkedPurchase(entry.id) || linkedCoverage(entry.id));
+    const pending = (entries || []).filter(entry => !linkedPurchase(entry.id) && !linkedCoverage(entry.id));
+    if (emailReviewQueue) {
+      unlinked.hidden = true;
+      if (!list.hidden) {
+        renderRows(list, pending.filter(entry => entry.type === 'message/rfc822' && emailReviewQueue.has(entry.id)),
+          'Imported emails to review', 'These imported emails have already been reviewed or removed.');
+      }
+      return;
+    }
     unlinked.hidden = list.hidden || !pending.length;
     pendingToggle.textContent = 'Pending Receipts (' + pending.length + ')';
-    renderTable(list, linked, 'Saved receipts');
-    renderTable(unlinkedList, pending, 'Pending receipts');
+    renderRows(list, linked, 'Saved receipts', 'No linked receipts yet.');
+    renderRows(unlinkedList, pending, 'Pending receipts');
   }
 
   function showLibraryList() {
     viewingUnlinked = false;
-    heading.textContent = 'Receipt Library';
-    heading.nextElementSibling.textContent = 'Choose a saved receipt to view its purchase.';
+    heading.textContent = emailReviewQueue ? 'Review imported emails' : 'Receipt Library';
+    heading.nextElementSibling.textContent = emailReviewQueue ? 'Select an email to review its purchase details.' :
+      'View linked purchases and plans, or review pending uploads.';
     close.setAttribute('aria-label', 'Close');
     select(null);
     updateStatus('');
@@ -132,38 +189,53 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
     renderEntries();
   }
 
-  function renderTable(host, records, label) {
+  function renderRows(host, records, label, emptyMessage) {
     host.replaceChildren();
+    if (emptyMessage) {
+      const title = document.createElement('h3');
+      title.className = 'receipt-list-heading';
+      title.textContent = `${label} (${records.length})`;
+      host.append(title);
+    }
     if (!records.length) {
+      if (!emptyMessage) return;
       const note = document.createElement('p');
       note.className = 'muted-text';
-      note.textContent = 'No receipts linked to purchases yet.';
+      note.textContent = emptyMessage;
       host.append(note);
       return;
     }
-    const table = document.createElement('table');
-    table.setAttribute('aria-label', label);
-    const header = table.createTHead().insertRow();
-    for (const title of ['Filename', 'Purchase date', 'Total']) {
-      const cell = document.createElement('th');
-      cell.scope = 'col';
-      cell.textContent = title;
-      header.append(cell);
-    }
-    const body = table.createTBody();
+    const rows = document.createElement('ul');
+    rows.className = 'receipt-list-rows';
+    rows.setAttribute('aria-label', label);
     for (const entry of records) {
       const purchase = linkedPurchase(entry.id);
-      const row = body.insertRow();
+      const plan = linkedCoverage(entry.id);
+      const { label: title, kind, timing, hasDetails } = receiptDisplay(entry, purchase);
+      const description = purchase?.item || plan?.plan;
+      const action = purchase || plan ? 'View' : 'Review';
+      const row = document.createElement('li');
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = entry.name;
-      button.title = entry.name;
+      button.className = 'receipt-list-open';
       button.dataset.imageId = entry.id;
-      button.setAttribute('aria-pressed', String(selected?.id === entry.id));
-      row.addEventListener('click', () => {
+      const copy = document.createElement('span');
+      const name = document.createElement('strong');
+      name.textContent = title;
+      const details = document.createElement('small');
+      details.textContent = [...new Set([description, timing, kind, !purchase && entry.review?.possibleDuplicate && 'Possible duplicate',
+        hasDetails && entry.name].filter(value => value && value !== title))].join(' · ');
+      copy.append(name, details);
+      const actionText = document.createElement('span');
+      actionText.className = 'receipt-list-action';
+      actionText.textContent = action;
+      button.append(copy, actionText);
+      button.addEventListener('click', async () => {
         if (busy) return;
         if (purchase) {
           openPurchase(purchase.id);
+        } else if (plan) {
+          openCoverage(plan.id);
         } else {
           viewingUnlinked = true;
           heading.textContent = entry.name;
@@ -172,15 +244,26 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
           list.hidden = unlinked.hidden = true;
           select(entry);
           updateStatus('');
-          scan.focus();
+          if (emailReviewQueue) {
+            const session = opening;
+            setBusy(true);
+            await process(entry, session);
+            if (session === opening && dialog.open) setBusy(false);
+          } else scan.focus();
         }
       });
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'button danger receipt-list-delete';
+      deleteButton.textContent = 'Delete';
+      deleteButton.setAttribute('aria-label', `Delete ${entry.name || title}`);
+      deleteButton.addEventListener('click', () => removeLibraryEntry(entry, deleteButton));
       button.disabled = busy;
-      row.insertCell().append(button);
-      row.insertCell().textContent = purchase?.date ? dateLabel(purchase.date, true) : '—';
-      row.insertCell().textContent = Number.isFinite(purchase?.cents) ? money(purchase.cents) : '—';
+      deleteButton.disabled = busy;
+      row.append(button, deleteButton);
+      rows.append(row);
     }
-    host.append(table);
+    host.append(rows);
   }
 
   function stopStream() {
@@ -232,6 +315,10 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
 
   function finish(entry, fields) {
     if (viewingUnlinked) showLibraryList();
+    else if (batch.some(result => result.entry?.id === entry.id)) {
+      select(null);
+      updateStatus('');
+    }
     else dialog.close();
     useReceipt(entry, fields);
   }
@@ -249,7 +336,17 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
           const scanned = await scanReceipt(new Blob([bytes], { type: email.embedded.type }), () => {}).catch(() => ({}));
           for (const key of ['store','date','amount','category']) email[key] ||= scanned[key];
         }
-        if (session === opening && dialog.open) finish(entry, email);
+        if (session === opening && dialog.open) {
+          if (!entry.emailFields || email.embedded) rememberReview(entry, email);
+          finish(entry, email);
+        }
+        return;
+      }
+      if (entry.type === 'application/pdf') {
+        updateStatus('Reading receipt PDF…');
+        const fields = entry.pdfFields ?? await readResponse(
+          await fetchAccountData(`/api/receipts/${entry.id}/pdf-fields`), 'Could not read this PDF.');
+        if (session === opening && dialog.open) finish(entry, Object.keys(fields).length ? fields : undefined);
         return;
       }
       let image = entry.localFile;
@@ -262,6 +359,7 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
         if (session === opening) updateStatus(message);
       });
       if (session !== opening || !dialog.open) return;
+      rememberReview(entry, fields);
       const missing = [
         !fields.store && 'store name',
         !fields.date && 'purchase date',
@@ -275,36 +373,140 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
       finish(entry, fields);
     } catch {
       if (session === opening && dialog.open) {
-        updateStatus('We couldn’t scan this image. Upload another receipt photo, or enter the details manually.', true);
+        updateStatus('We couldn’t read this receipt. Upload another file, or enter the details manually.', true);
       }
     }
   }
 
-  async function upload(image) {
-    if (!image || busy || !dialog.open) return;
+  async function saveUpload(file) {
+    const extension = file.name.split('.').pop().toLowerCase();
+    const type = Object.hasOwn(RECEIPT_FILE_TYPES, extension) ? RECEIPT_FILE_TYPES[extension] : file.type;
+    const response = await fetchAccountData('/api/receipts', {
+      method: 'POST',
+      headers: { 'Content-Type': type, 'X-Receipt-Name': encodeURIComponent(file.name) },
+      body: file,
+    });
+    const { emailFields, pdfFields, ...entry } = await readResponse(response, 'The receipt could not be saved.');
+    if (entry.refundId) {
+      await onRefundImported(entry.refundId);
+      return entry;
+    }
+    listVersion++;
+    entries = [entry, ...(entries || []).filter(item => item.id !== entry.id)];
+    summary = [entry, ...(summary || []).filter(item => item.id !== entry.id)];
+    onEntriesChange();
+    const localFile = file.type === entry.type ? file : new Blob([file], { type: entry.type });
+    return { ...entry, localFile, emailFields, pdfFields };
+  }
+
+  function renderBatch() {
+    batchPanel.hidden = !batch.length;
+    batchResults.replaceChildren();
+    for (const result of batch) {
+      const row = document.createElement('li');
+      const description = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = result.name;
+      const detail = document.createElement('small');
+      const purchase = result.entry && linkedPurchase(result.entry.id);
+      const plan = result.entry && linkedCoverage(result.entry.id);
+      detail.textContent = result.error || (result.entry?.refundId ? 'Tracked in Refunds' :
+        purchase ? 'Linked to a purchase' : plan ? 'Linked to a protection plan' : 'Ready for review');
+      description.append(name, detail);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'button secondary';
+      button.disabled = busy;
+      button.textContent = result.error ? 'Retry' : result.entry?.refundId ? 'View refund' :
+        purchase ? 'View purchase' : plan ? 'View coverage' : 'Review';
+      button.setAttribute('aria-label', `${button.textContent} ${result.name}`);
+      if (result.entry?.id) {
+        button.dataset.imageId = result.entry.id;
+        button.setAttribute('aria-pressed', String(selected?.id === result.entry.id));
+      }
+      button.addEventListener('click', () => {
+        if (busy) return;
+        if (!result.entry) {
+          void upload([result.file], result);
+          return;
+        }
+        if (result.entry.refundId) {
+          dialog.close();
+          void onRefundImported(result.entry.refundId, true);
+          return;
+        }
+        const linked = linkedPurchase(result.entry.id);
+        if (linked) {
+          openPurchase(linked.id);
+          return;
+        }
+        const coverage = linkedCoverage(result.entry.id);
+        if (coverage) {
+          openCoverage(coverage.id);
+          return;
+        }
+        select(result.entry);
+        void retry();
+      });
+      row.append(description, button);
+      batchResults.append(row);
+    }
+  }
+
+  async function saveBatch(files, retryResult) {
+    const results = retryResult ? [retryResult] : files.map(file => ({ file, name: file.name }));
+    if (!retryResult) batch.push(...results);
+    select(null);
+    for (const [index, result] of results.entries()) {
+      updateStatus(`Saving receipt ${index + 1} of ${results.length}…`);
+      try {
+        result.entry = await saveUpload(result.file);
+        delete result.file;
+        delete result.error;
+      } catch (error) {
+        result.error = error.message || 'The receipt could not be saved.';
+      }
+    }
+    const saved = results.filter(result => result.entry).length;
+    const failed = results.length - saved;
+    updateStatus(failed ? `${saved} saved, ${failed} could not be uploaded.` :
+      `${saved} ${saved === 1 ? 'file' : 'files'} saved. Open an import below to review it.`);
+    renderBatch();
+  }
+
+  async function upload(files, retryResult) {
+    if (!files.length || busy || !dialog.open) return;
     const session = opening;
     stopCamera();
     setBusy(true);
-    updateStatus('Saving the receipt photo…');
+    uploadingBatch = files.length > 1 || batch.length > 0;
+    if (uploadingBatch) close.disabled = true;
+    updateStatus('Saving the receipt file…');
     try {
-      const response = await fetchAccountData('/api/receipts', {
-        method: 'POST',
-        headers: { 'Content-Type': /\.eml$/i.test(image.name) ? 'message/rfc822' : image.type, 'X-Receipt-Name': encodeURIComponent(image.name) },
-        body: image,
-      });
-      const { emailFields, ...entry } = await readResponse(response, 'The receipt could not be saved.');
-      listVersion++;
-      entries = [entry, ...(entries || []).filter(item => item.id !== entry.id)];
-      summary = [{ id: entry.id }, ...(summary || []).filter(item => item.id !== entry.id)];
-      onEntriesChange();
+      if (uploadingBatch) {
+        await saveBatch(files, retryResult);
+        return;
+      }
+      const entry = await saveUpload(files[0]);
       if (session !== opening || !dialog.open) return;
-      select({ ...entry, localFile: image, emailFields });
+      if (entry.refundId) {
+        dialog.close();
+        await onRefundImported(entry.refundId, true);
+        return;
+      }
+      select(entry);
       renderEntries();
       if (session === opening && dialog.open) await process(selected, session);
     } catch (error) {
       if (session === opening) updateStatus(error.message);
     } finally {
-      if (session === opening) setBusy(false);
+      const focusBatch = uploadingBatch && dialog.open;
+      uploadingBatch = false;
+      close.disabled = false;
+      if (session === opening) {
+        setBusy(false);
+        if (focusBatch) batchResults.querySelector('button')?.focus();
+      }
     }
   }
 
@@ -316,7 +518,12 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
     setBusy(true);
     const session = opening;
     try { await process(entry, session); }
-    finally { if (session === opening) setBusy(false); }
+    finally {
+      if (session === opening) {
+        setBusy(false);
+        if (dialog.open && selected === entry && batch.some(result => result.entry === entry)) manual.focus();
+      }
+    }
   }
 
   async function libraryActivity(action) {
@@ -346,7 +553,7 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
     } else if (browsing) dialog.close();
   }
 
-  async function openLibrary(adding = false, selectedId) {
+  async function openLibrary(adding = false, selectedId, reviewQueue) {
     if (dialog.open || checkingAccess) return;
     if (!adding) {
       checkingAccess = true;
@@ -360,17 +567,21 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
       resetIdleTimer();
     }
     opening += 1;
+    emailReviewQueue = reviewQueue;
     const session = opening;
     select(null);
+    batch.length = 0;
+    renderBatch();
     list.replaceChildren();
     unlinked.hidden = true;
-    setDisclosure(pendingToggle, unlinkedList, false);
+    setDisclosure(pendingToggle, unlinkedList, !adding && !selectedId);
     setDisclosure(pendingInfo, pendingHelp, false);
     viewingUnlinked = false;
     close.setAttribute('aria-label', 'Close');
-    heading.textContent = selectedId ? 'Review receipt' : adding ? 'Add Receipt' : 'Receipt Library';
+    heading.textContent = selectedId ? 'Review receipt' : adding ? 'Add Receipt' : emailReviewQueue ? 'Review imported emails' : 'Receipt Library';
     heading.nextElementSibling.textContent = selectedId ? 'Save the purchase details to clear this reminder.' :
-      adding ? 'Choose a source to start a purchase.' : 'Choose a saved receipt to view its purchase.';
+      adding ? 'Choose a source to start a purchase.' : emailReviewQueue ? 'Select an email to review its purchase details.' :
+        'View linked purchases and plans, or review pending uploads.';
     dialog.querySelector('.receipt-sources').hidden = !adding;
     get('enter-receipt-without-photo').hidden = !adding;
     list.hidden = adding || Boolean(selectedId);
@@ -384,6 +595,11 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
       }
       if (session !== opening || !dialog.open) return;
       select(entries?.find(entry => entry.id === selectedId));
+      if (emailReviewQueue && selectedId && (!selected || selected.type !== 'message/rfc822' ||
+          linkedPurchase(selectedId) || linkedCoverage(selectedId))) {
+        showLibraryList();
+        return;
+      }
       renderEntries();
       if (selectedId && selected && !linkedPurchase(selectedId)) {
         heading.nextElementSibling.textContent = selected.name + ' · Save the purchase details to clear this reminder.';
@@ -419,36 +635,71 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
     else dialog.close();
   });
   dialog.addEventListener('cancel', event => {
+    if (uploadingBatch) {
+      event.preventDefault();
+      return;
+    }
     if (!viewingUnlinked) return;
     event.preventDefault();
     if (!busy) backToList();
   });
-  remove.addEventListener('click', async () => {
-    const entry = selected;
-    if (!entry || busy || !await requireSensitiveAccess('library') || selected !== entry || !dialog.open) return;
-    if (!window.confirm('Permanently delete this unlinked receipt?')) return;
+  function confirmLibraryDelete(name) {
+    get('receipt-delete-message').textContent = `Are you sure you want to delete “${name}”? Any linked purchase or saved protection plan will stay in PurchasePilot.`;
+    deleteDialog.returnValue = '';
+    deleteDialog.showModal();
+    return new Promise(resolve => {
+      deleteDialog.addEventListener('close', () => resolve(deleteDialog.returnValue === 'delete'), { once: true });
+    });
+  }
+
+  async function deleteUpload(id, libraryEntry, isActive = () => true) {
+    if (!await requireSensitiveAccess('library') || !isActive()) return false;
+    const confirmed = libraryEntry
+      ? await confirmLibraryDelete(libraryEntry.name || 'this receipt')
+      : window.confirm('Are you sure you want to delete this unlinked receipt?');
+    if (!confirmed || !isActive()) return false;
+    const suffix = libraryEntry ? '' : '/unlinked';
+    const result = await readResponse(await fetchAccountData(`/api/receipts/${encodeURIComponent(id)}${suffix}`, { method: 'DELETE' }),
+      'Could not delete this receipt.');
+    listVersion++;
+    entries = (entries || []).filter(item => item.id !== id);
+    summary = (summary || []).filter(item => item.id !== id);
+    const pending = batch.findIndex(result => result.entry?.id === id);
+    if (pending !== -1) {
+      batch.splice(pending, 1);
+      renderBatch();
+    }
+    try {
+      if (result.linksChanged) await onLinksChange();
+    } finally {
+      onEntriesChange();
+    }
+    return true;
+  }
+
+  async function removeLibraryEntry(entry, trigger) {
+    if (!entry || busy || !dialog.open) return;
     const session = opening;
+    const isActive = () => opening === session && dialog.open;
+    let deleted = false;
     setBusy(true);
     try {
-      await readResponse(await fetchAccountData(`/api/receipts/${entry.id}/unlinked`, { method: 'DELETE' }), 'Could not delete this receipt.');
-      listVersion++;
-      entries = (entries || []).filter(item => item.id !== entry.id);
-      summary = (summary || []).filter(item => item.id !== entry.id);
-      onEntriesChange();
-      if (opening === session && dialog.open) {
-        if (viewingUnlinked) backToList();
-        else {
-          select(null);
-          renderEntries();
-        }
-        updateStatus('Upload deleted.');
+      deleted = await deleteUpload(entry.id, entry, isActive);
+      if (deleted && isActive()) {
+        showLibraryList();
+        updateStatus('Receipt deleted.');
       }
     } catch (error) {
-      if (opening === session) updateStatus(error.message);
+      if (isActive()) updateStatus(error.message);
     } finally {
-      if (opening === session) setBusy(false);
+      if (isActive()) {
+        setBusy(false);
+        const next = list.querySelector('button') || (!unlinked.hidden && pendingToggle) || close;
+        (deleted ? next : trigger).focus();
+      }
     }
-  });
+  }
+  remove.addEventListener('click', () => removeLibraryEntry(selected, remove));
   function endBrowsing() {
     if (!browsing) return;
     browsing = false;
@@ -461,6 +712,8 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
       endBrowsing();
       stopCamera();
       select(null);
+      batch.length = 0;
+      renderBatch();
     }
   });
   for (const event of ['pointerdown', 'keydown', 'scroll']) {
@@ -471,9 +724,9 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
   get('choose-photo').addEventListener('click', () => input.click());
   get('choose-email').addEventListener('click', () => emailInput.click());
   for (const picker of [input, emailInput]) picker.addEventListener('change', () => {
-    const [file] = picker.files;
+    const files = Array.from(picker.files);
     picker.value = '';
-    void upload(file);
+    void upload(files);
   });
   async function startCamera() {
     const session = opening;
@@ -500,7 +753,11 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
       if (session === opening) setBusy(false);
     }
   }
-  get('start-receipt-camera').addEventListener('click', startCamera);
+  get('start-receipt-camera').addEventListener('click', () => {
+    autoCropEnabled = getAutoCropDefault();
+    autoCrop.setAttribute('aria-pressed', String(autoCropEnabled));
+    void startCamera();
+  });
   get('retake-receipt').addEventListener('click', startCamera);
   capture.addEventListener('click', () => {
     if (camera.readyState < 2 || !camera.videoWidth) {
@@ -567,7 +824,7 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
     canvas.toBlob(blob => {
       if (!dialog.open || session !== opening) return;
       setBusy(false);
-      if (blob) void upload(new File([blob], `Receipt ${new Date().toISOString().slice(0, 10)}.jpg`, { type: blob.type }));
+      if (blob) void upload([new File([blob], `Receipt ${new Date().toISOString().slice(0, 10)}.jpg`, { type: blob.type })]);
       else updateStatus('Could not save this scan. Try again or retake the photo.');
     }, 'image/jpeg', 0.95);
   });
@@ -578,6 +835,7 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
     if (purchase) openPurchase(purchase.id);
   });
   async function refresh() {
+    if (dialog.open && batch.length && !uploadingBatch) renderBatch();
     if (browsing && dialog.open) {
       const session = opening;
       await loadEntries(true);
@@ -585,5 +843,24 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, useReceipt, 
     }
     await loadEntries();
   }
-  return { loadEntries, refresh, list: () => summary, openReceipt: id => openLibrary(false, id) };
+  return {
+    loadEntries, refresh, deleteUpload, list: () => summary, openReceipt: id => openLibrary(false, id), close: () => dialog.close(),
+    reviewEmails: ids => ids.length ? openLibrary(false, ids.length === 1 ? ids[0] : undefined, new Set(ids)) : undefined,
+    async saveReceipts(files) {
+      let saved = 0;
+      let refunds = 0;
+      const failed = [];
+      for (const file of files) {
+        try {
+          const entry = await saveUpload(file);
+          if (entry.refundId) refunds++;
+          else saved++;
+        } catch (error) {
+          failed.push({ file, error: error.message || 'The receipt could not be saved.' });
+        }
+      }
+      if (browsing && dialog.open && !busy && !list.hidden) renderEntries();
+      return { saved, refunds, failed };
+    },
+  };
 }

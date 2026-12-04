@@ -1,0 +1,15 @@
+From: Citi Alerts <alerts@citi.example>
+To: Sample Customer <customer@example.test>
+Subject: Your Citi card transaction alert
+Date: Wed, 05 Nov 2025 12:45:00 -0500
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+An authorized transaction was recorded on your card ending in 1234.
+
+Merchant: Caf=C3=A9 Sol
+Transaction Amount: $62.17
+Transaction Date: 11/05/2025
+Merchant Category: Restaurants
+Transaction Status: Approved

@@ -1,0 +1,14 @@
+From: Bank of America Alerts <alerts@bankofamerica.example>
+To: Sample Customer <customer@example.test>
+Subject: Credit card transaction details
+Date: Thu, 06 Nov 2025 09:20:00 -0500
+MIME-Version: 1.0
+Content-Type: text/html; charset=UTF-8
+
+<p>A charge was made on your credit card ending in 1234.</p>
+<table>
+  <tr><td>Merchant Description</td><td>Market Basket #42</td></tr>
+  <tr><td>Amount Charged</td><td>USD&nbsp;123.45</td></tr>
+  <tr><td>Date of Transaction</td><td>November 4, 2025</td></tr>
+  <tr><td>Available Credit</td><td>$2,876.55</td></tr>
+</table>

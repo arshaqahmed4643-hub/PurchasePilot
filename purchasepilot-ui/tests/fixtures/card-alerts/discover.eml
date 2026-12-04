@@ -1,0 +1,25 @@
+From: Discover Card <alerts@discover.example>
+To: Sample Customer <customer@example.test>
+Subject: Discover Card Purchase Alert
+Date: Tue, 04 Nov 2025 10:30:00 -0500
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary=mock-discover
+
+--mock-discover
+Content-Type: text/plain; charset=UTF-8
+
+Your Discover Card ending in 1234 was used for a purchase.
+Your purchase alert threshold is $25.00.
+
+--mock-discover
+Content-Type: text/html; charset=UTF-8
+
+<p>Your Discover Card ending in 1234 was used for a purchase.</p>
+<table>
+  <tr><th>Transaction Amount</th><td>US$1,249.95</td></tr>
+  <tr><th>Merchant Name</th><td>BEST BUY #145</td></tr>
+  <tr><th>Transaction Date</th><td>November 3, 2025 at 9:15 PM ET</td></tr>
+  <tr><th>Alert Threshold</th><td>$25.00</td></tr>
+  <tr><th>Available Credit</th><td>$3,750.05</td></tr>
+</table>
+--mock-discover--

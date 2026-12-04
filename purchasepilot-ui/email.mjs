@@ -1,14 +1,31 @@
-import PostalMime from 'postal-mime';
+import PostalMime, { addressParser } from 'postal-mime';
 import { convert } from 'html-to-text';
 import { getDocumentProxy } from 'unpdf';
-import { receiptFields } from './dist/receipt-ocr.js';
-import { purchaseDate, returnDeadline } from './dist/receipt-date.js';
-import { validDate } from './dist/model.js';
+import { cardAlertFields } from './card-alert.mjs';
+import { paymentEmailFields } from './payment-email.mjs';
+import { receiptFields, receiptTotal } from './dist/receipt-ocr.js';
+import { purchaseDateDetails, returnDeadline, warrantyExpiration } from './dist/receipt-date.js';
+import { localDate, today } from './dist/model.js';
 
 export async function parseEmail(bytes) {
   const mail = await PostalMime.parse(bytes);
   if (!mail.from && !mail.subject && !mail.messageId) throw new Error('Missing email headers');
   return mail;
+}
+
+function emailDateFallback(mail, forwarded) {
+  const headers = forwarded ? [] : mail.headers
+    .filter(({ key, value }) => ['received', 'x-received'].includes(key) && value.includes(';'))
+    .map(({ value }) => [value.slice(value.lastIndexOf(';') + 1).trim(), 'email-received']);
+  headers.push([forwarded ? forwarded.date : mail.date, 'email-sent']);
+  for (const [value, dateSource] of headers) {
+    if (!value) continue;
+    const timestamp = new Date(value);
+    if (!Number.isFinite(timestamp.getTime())) continue;
+    const date = localDate(timestamp);
+    if (date <= today()) return { date, dateSource };
+  }
+  return {};
 }
 
 export async function pdfText(bytes) {
@@ -24,24 +41,6 @@ export async function pdfText(bytes) {
   } finally {
     await pdf.cleanup();
   }
-}
-
-function emailTotal(parts) {
-  const candidates = [];
-  const pattern = /\b(grand total|order total|total (?:charged|paid|due)|amount (?:charged|paid|due)|total)\b[\s:|=–-]*(?:(?:USD|US\$|\$)\s*){0,2}((?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})(?![\d.,])/gi;
-  for (const part of parts) {
-    for (const match of part.matchAll(pattern)) {
-      if (/(?:sub|estimated|item|tax|savings|discount|line)[ -]*$/i.test(part.slice(Math.max(0, match.index - 18), match.index))) continue;
-      const amount = match[2].replaceAll(',', '');
-      if (+amount <= 0 || +amount > 9999999.99) continue;
-      const label = match[1].toLowerCase();
-      const rank = ['grand total','order total'].includes(label) ? 3 : label === 'total' ? 1 : 2;
-      candidates.push({ amount, rank, evidence: match[0].replace(/\s+/g, ' ') });
-    }
-  }
-  const highest = Math.max(...candidates.map(c => c.rank));
-  const best = candidates.filter(c => c.rank === highest);
-  if (best.length && best.every(c => c.amount === best[0].amount)) return best[0];
 }
 
 export function emailHtmlText(mail) {
@@ -65,30 +64,92 @@ export async function emailPdfTexts(mail) {
   return parts;
 }
 
-export async function readEmail(bytes) {
-  const mail = await parseEmail(bytes);
+const forwardedMarker = /^(?:[-_]+\s*)?(?:begin forwarded message|forwarded message|original message)(?:\s*:|\s*[-_]+)?$/i;
+const emailHeader = /^(?:from|to|cc|date|sent|subject|reply-to):/i;
+const personalMail = /^(?:gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|aol|icloud|me|mac|proton|protonmail|pm|gmx|cox|comcast|verizon|att|sbcglobal)\./i;
+
+function hasBusinessAddress(sender) {
+  const domain = sender?.address?.split('@').at(-1);
+  return Boolean(domain?.includes('.') && !personalMail.test(domain));
+}
+
+function businessSender(sender) {
+  if (!hasBusinessAddress(sender)) return '';
+  const name = sender.name?.trim().replace(/\s+(?:protection team|(?:customer )?(?:service|support)(?: team)?|billing team|order confirmations?|receipts?|notifications?)$/i, '');
+  return name && !/^(?:orders?|receipts?|notifications?|support|customer service|billing|sales|no[- ]?reply)(?: team)?$/i.test(name) ? name : '';
+}
+
+function forwardedReceipt(text, forwardedSubject) {
+  const lines = (text || '').split(/\r?\n/).map(line => line.replace(/^(?:[ \t]*>[ \t]?)+/, '').trim()).filter(Boolean);
+  const marker = lines.findIndex(line => forwardedMarker.test(line));
+  if (marker < 0 && !forwardedSubject) return;
+  const from = lines.findIndex((line, index) => index > marker && index <= marker + 12 && /^from:/i.test(line));
+  if (from < 0) return { lines: lines.slice(marker + 1) };
+  let end = from + 1;
+  while (end < lines.length && emailHeader.test(lines[end])) end++;
+  const hasOtherHeader = end > from + 1;
+  const sender = marker >= 0 || hasOtherHeader ? addressParser(lines[from].slice(5).trim())[0] : undefined;
+  const subject = sender && lines.slice(from + 1, end).find(line => /^subject:/i.test(line))?.slice(8).trim();
+  const date = sender && lines.slice(from + 1, end).find(line => /^(?:date|sent):/i.test(line))?.slice(5).trim();
+  return { sender, subject, date, lines: lines.slice(sender ? end : marker + 1) };
+}
+
+export async function readEmail(bytes, mail = undefined) {
+  mail ??= await parseEmail(bytes);
   const htmlText = emailHtmlText(mail);
   const parts = [mail.text?.trim() || htmlText];
   parts.push(...await emailPdfTexts(mail));
   const body = parts.join('\n\n').slice(0, 150000);
   const lines = body.split(/\r?\n/).map(line => line.trim());
   const warranty = lines.filter(line => /\b(warrant(?:y|ies)|guarantee)\b/i.test(line));
-  const orderLines = lines.filter(line => !/\b(warranty|deliver(?:ed|y)|ships?|estimated)\b/i.test(line));
-  const merchant = mail.from?.name || mail.from?.address?.split('@')[1] || '';
-  const cleaned = orderLines.join('\n').replace(/\border total\b/gi, 'Grand total');
-  const fields = receiptFields(cleaned, merchant);
-  const total = emailTotal([...parts, htmlText].map(part => part.slice(0,150000).replace(/\u00a0/g, ' ')));
-  const end = warranty.join('\n').match(/(?:expires?|ends?|valid through)\s*(?:on\s+)?[: -]*\s*(\d{4}-\d{2}-\d{2})/i)?.[1];
+  const forwardedSubject = /^\s*fw(?:d)?\s*:/i.test(mail.subject || '');
+  const alternatives = [mail.text, htmlText];
+  const forwardedAlternatives = alternatives.map(text => forwardedReceipt(text, forwardedSubject));
+  const forwards = forwardedAlternatives.filter(Boolean);
+  const forward = forwards.find(message => businessSender(message.sender)) ||
+    forwards.find(message => message.sender) || forwards.find(message => message.lines.length) || forwards[0];
+  const alertSources = alternatives.map((source, index) => {
+    if (!forward) return source;
+    const message = forwardedAlternatives[index];
+    return message && message.sender?.address?.toLowerCase() === forward.sender?.address?.toLowerCase()
+      ? message.lines.join('\n') : '';
+  }).filter(Boolean).map(source => source.slice(0, 150000));
+  const sender = forward ? forward.sender : mail.from;
+  const subject = forward?.subject || mail.subject || '';
   const attachments = mail.attachments.map(a => a.filename || a.mimeType);
+  const preview = evidence =>
+    [mail.subject, mail.from?.address, evidence, body, attachments.length && 'Attachments: ' + attachments.join(', ')].filter(Boolean).join('\n\n');
+  const payment = paymentEmailFields(sender, subject, ...alertSources);
+  if (payment) {
+    const { evidence, hasDate, ...fields } = payment;
+    const fallback = fields.payment && !hasDate ? emailDateFallback(mail, forward) : {};
+    return { ...fields, ...fallback, preview: preview(evidence) };
+  }
+  const cardAlert = cardAlertFields(sender, subject, ...alertSources);
+  if (cardAlert) {
+    const { evidence, ...fields } = cardAlert;
+    return { ...fields, cardAlert: true, preview: preview(evidence) };
+  }
   const embedded = mail.attachments.filter(a => ['image/jpeg','image/png','image/webp'].includes(a.mimeType))
     .sort((a,b) => b.content.byteLength - a.content.byteLength)[0];
+  const merchant = businessSender(forward ? forward.sender : mail.from);
+  const orderLines = (forward?.lines || lines).filter(line =>
+    !emailHeader.test(line) && !/\b(warranty|deliver(?:ed|y)|ships?|estimated)\b/i.test(line));
+  const cleaned = orderLines.join('\n').replace(/\border total\b/gi, 'Grand total');
+  const excludedMerchants = [...(mail.to || []), ...(mail.cc || []), ...(forward || !merchant ? [mail.from] : [])]
+    .map(person => person?.name).filter(Boolean);
+  const fields = receiptFields(cleaned, merchant, {
+    allowUnlabeledMerchant: !forward && hasBusinessAddress(mail.from), excludedMerchants, categoryHint: mail.subject,
+  });
   const sources = [...parts, htmlText].map(part => part.slice(0, 150000));
-  const date = purchaseDate(...sources);
+  const total = receiptTotal(...sources);
+  const { date: receiptDate, ambiguous } = purchaseDateDetails(...sources);
+  const { date, dateSource } = receiptDate || ambiguous ? { date: receiptDate } : emailDateFallback(mail);
   return {
-    ...fields, date, returnBy: returnDeadline(date, ...sources),
-    amount: total?.amount, item: mail.subject?.slice(0,120),
-    notes: warranty.join('\n').slice(0,1000), warrantyEnd: end && validDate(end) ? end : '',
-    preview: [mail.subject, mail.from?.address, total?.evidence, body, attachments.length && 'Attachments: ' + attachments.join(', ')].filter(Boolean).join('\n\n'),
+    ...fields, date, dateSource, returnBy: returnDeadline(date, ...sources),
+    amount: total?.amount, item: fields.item || mail.subject?.slice(0,120),
+    notes: warranty.join('\n').slice(0,1000), warrantyEnd: warrantyExpiration(date, ...sources) || '',
+    preview: preview(total?.evidence),
     embedded: embedded && { type: embedded.mimeType, data: Buffer.from(embedded.content).toString('base64') },
   };
 }

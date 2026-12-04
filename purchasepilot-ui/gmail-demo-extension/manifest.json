@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "PurchasePilot Gmail Demo",
+  "version": "1.0.6",
+  "description": "Save the open Gmail message to the local PurchasePilot demo.",
+  "permissions": ["activeTab", "downloads", "scripting"],
+  "background": { "service_worker": "downloads.js" },
+  "icons": { "16": "cap-16.png", "32": "cap-32.png", "48": "cap-48.png", "128": "cap-128.png" },
+  "action": {
+    "default_title": "Add open Gmail message to PurchasePilot",
+    "default_icon": { "16": "cap-16.png", "32": "cap-32.png" }
+  },
+  "web_accessible_resources": [
+    { "resources": ["cap-circle.svg"], "matches": ["https://mail.google.com/*"] }
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://mail.google.com/mail/*"],
+      "js": ["gmail.js"],
+      "css": ["gmail.css"]
+    }
+  ]
+}

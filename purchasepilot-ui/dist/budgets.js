@@ -1,5 +1,6 @@
-import { BUDGET_PERIODS, CATEGORIES, CATEGORY_COLORS, centsFromInput, dateLabel, localDate, money } from './model.js';
+import { BUDGET_PERIODS, CATEGORIES, categoryColor, categoryLimitTotal, centsFromInput, dateLabel, explicitBudgetLimit, localDate, money } from './model.js';
 import { fetchAccountData } from './account-session.js';
+import { purchaseSpending } from './refund-model.js';
 
 const monthsPerPeriod = { monthly: 1, quarterly: 3, semiannual: 6, annual: 12 };
 
@@ -20,33 +21,34 @@ export function budgetRange(period, budget, now = new Date()) {
   return { from: localDate(start), through: localDate(end) };
 }
 
-export function periodSpending(purchases, period, now = new Date(), budget = {}) {
+export function periodSpending(purchases, period, now = new Date(), budget = {}, spending = purchaseSpending) {
   const { from, through } = budgetRange(period, budget, now);
   const day = localDate(now);
-  const categories = Object.fromEntries(CATEGORIES.map(name => [name, 0]));
+  const categories = new Map([...CATEGORIES, ...Object.keys(budget.categories || {})].map(name => [name, 0]));
   let spent = 0;
   for (const purchase of purchases) {
-    if (purchase.countTowardsBudget === false || purchase.refundStatus === 'received' ||
+    if (purchase.countTowardsBudget === false || purchase.excludedBudgetIds?.includes(budget.id ?? period) ||
         purchase.date < from || purchase.date > through || purchase.date > day) continue;
-    spent += purchase.cents;
-    categories[purchase.category] += purchase.cents;
+    const cents = spending(purchase);
+    spent += cents;
+    categories.set(purchase.category, (categories.get(purchase.category) || 0) + cents);
   }
-  return { spent, categories, from, through, active: day >= from && day <= through };
+  return { spent, categories: Object.fromEntries(categories), from, through, active: day >= from && day <= through };
 }
 
 function limitsFor(budget) {
-  const overall = budget.limit ?? Object.values(budget.categories).reduce((sum, cents) => sum + cents, 0);
+  const overall = explicitBudgetLimit(budget) ?? categoryLimitTotal(budget.categories);
   return [
-    ...(overall ? [{ name: 'Overall', limit: overall }] : []),
-    ...CATEGORIES.filter(name => budget.categories[name]).map(name => ({ name, limit: budget.categories[name] })),
+    ...(overall || Object.keys(budget.categories).length ? [{ name: 'Overall', limit: overall }] : []),
+    ...Object.entries(budget.categories).map(([name, limit]) => ({ name, limit })),
   ];
 }
 
-export function budgetProgress(budgets, purchases, now = new Date()) {
+export function budgetProgress(budgets, purchases, now = new Date(), spending) {
   return Object.entries(BUDGET_PERIODS).flatMap(([period, title]) => {
     const budget = budgets[period];
     if (!budget) return [];
-    const { spent, categories, ...range } = periodSpending(purchases, period, now, budget);
+    const { spent, categories, ...range } = periodSpending(purchases, period, now, budget, spending);
     return limitsFor(budget).map(limit => {
       const overall = limit.name === 'Overall';
       return {
@@ -71,18 +73,19 @@ function text(tag, value, className) {
 
 function progressChart({ name, limit, spent, breakdown }) {
   const slices = Object.entries(breakdown).filter(([, amount]) => amount > 0);
-  const maximum = Math.max(limit, spent);
+  const maximum = Math.max(limit, spent, 1);
   let consumed = 0;
   const stops = slices.map(([category, amount]) => {
     const from = consumed / maximum * 100;
     consumed += amount;
-    return CATEGORY_COLORS[category] + ' ' + from + '% ' + consumed / maximum * 100 + '%';
+    return categoryColor(category) + ' ' + from + '% ' + consumed / maximum * 100 + '%';
   });
   stops.push('#e5eeeb ' + consumed / maximum * 100 + '% 100%');
   const ring = text('div', '', 'budget-ring');
   ring.style.background = 'conic-gradient(' + stops.join(', ') + ')';
   ring.setAttribute('aria-label', name + ' budget used');
-  ring.append(text('strong', Math.round(spent / limit * 100) + '%', spent > limit ? 'budget-over-limit' : ''));
+  const used = limit ? Math.round(spent / limit * 100) + '%' : spent > 0 ? 'Over' : '0%';
+  ring.append(text('strong', used, spent > limit ? 'budget-over-limit' : ''));
   const figures = document.createElement('div');
   figures.append(text('strong', money(spent) + ' of ' + money(limit)),
     text('p', money(Math.abs(limit - spent)) + (spent > limit ? ' over budget' : ' remaining'),
@@ -91,7 +94,7 @@ function progressChart({ name, limit, spent, breakdown }) {
     const legend = text('ul', '', 'budget-legend');
     for (const [category, amount] of slices) {
       const entry = text('li', category + ' ' + money(amount));
-      entry.style.setProperty('--category-color', CATEGORY_COLORS[category]);
+      entry.style.setProperty('--category-color', categoryColor(category));
       legend.append(entry);
     }
     figures.append(legend);
@@ -101,7 +104,7 @@ function progressChart({ name, limit, spent, breakdown }) {
   return row;
 }
 
-export function setupBudgets(getPurchases) {
+export function setupBudgets(getPurchases, spending, { getCategories, onCategoriesChange }) {
   const get = id => document.getElementById(id);
   const view = get('budget-view');
   const form = get('budget-form');
@@ -121,34 +124,46 @@ export function setupBudgets(getPurchases) {
   let saved;
   let saving = false;
   let deleting = false;
+  let fixedOverall;
+  const categoryInputs = new Map();
+  const categoryDialog = get('custom-category-dialog');
+  const categoryForm = get('custom-category-form');
+  const categoryError = get('custom-category-error');
+  const limitDialog = get('budget-category-dialog');
+  const limitForm = get('budget-category-form');
+  const limitError = get('budget-category-error');
+  let editingLimit;
 
-  const categoryInputs = CATEGORIES.map(category => {
-    const label = text('label', category + ' ($)');
-    const input = overallInput.cloneNode();
-    input.name = category;
-    input.required = false;
-    label.append(input);
-    get('budget-categories').append(label);
-    return input;
-  });
+  function addCategoryInputs(additional = []) {
+    for (const category of [...getCategories(), ...additional]) {
+      if (categoryInputs.has(category)) continue;
+      const label = text('label', category + ' ($)');
+      const input = overallInput.cloneNode();
+      input.removeAttribute('name');
+      input.min = '0';
+      input.required = false;
+      input.disabled = mode.value !== 'categories';
+      label.append(input);
+      get('budget-categories').append(label);
+      categoryInputs.set(category, input);
+    }
+  }
 
   function categoryLimits() {
-    return Object.fromEntries(categoryInputs.filter(input => input.value)
-      .map(input => [input.name, centsFromInput(input.value)]));
+    return Object.fromEntries([...categoryInputs].filter(([, input]) => input.value !== '')
+      .map(([name, input]) => [name, centsFromInput(input.value)]));
   }
 
   function updateCategoryTotal() {
-    const values = Object.values(categoryLimits());
-    get('budget-derived-total').value = values.every(Number.isFinite)
-      ? money(values.reduce((sum, cents) => sum + cents, 0))
-      : '—';
+    const total = fixedOverall ?? categoryLimitTotal(categoryLimits());
+    get('budget-derived-total').value = Number.isFinite(total) ? money(total) : '—';
   }
 
   function updateBudgetType() {
     const byCategory = mode.value === 'categories';
     get('budget-overall-limit').hidden = overallInput.disabled = byCategory;
     categoryOptions.hidden = !byCategory;
-    for (const input of categoryInputs) input.disabled = !byCategory;
+    for (const input of categoryInputs.values()) input.disabled = !byCategory;
     if (byCategory) updateCategoryTotal();
   }
 
@@ -158,26 +173,46 @@ export function setupBudgets(getPurchases) {
     form.elements.from.disabled = form.elements.through.disabled = !custom;
   }
 
-  function openEditor(key) {
-    if (deleting) return;
+  function openEditor(key, draft) {
+    if (deleting || saving) return;
     const budget = saved[key];
     const available = Object.entries(BUDGET_PERIODS).filter(([name]) =>
       key ? name === key : !saved[name] || !limitsFor(saved[name]).length);
-    if (!available.length) return;
+    if (!available.length) return false;
+    addCategoryInputs(Object.keys(budget?.categories || {}));
     form.reset();
     period.replaceChildren(...available.map(([name, label]) => new Option(label, name, name === 'monthly', name === 'monthly')));
     error.hidden = true;
+    fixedOverall = null;
     get('budget-dialog-title').textContent = budget ? 'Edit budget' : 'Create budget';
     if (budget) {
-      if (Object.keys(budget.categories).length) mode.value = 'categories';
+      if (Object.keys(budget.categories).length) {
+        mode.value = 'categories';
+        fixedOverall = explicitBudgetLimit(budget);
+      }
       if (budget.limit) overallInput.value = (budget.limit / 100).toFixed(2);
-      for (const [name, amount] of Object.entries(budget.categories)) form.elements.namedItem(name).value = (amount / 100).toFixed(2);
+      for (const [name, amount] of Object.entries(budget.categories)) {
+        const input = categoryInputs.get(name);
+        if (input) input.value = (amount / 100).toFixed(2);
+      }
       form.elements.from.value = budget.from || '';
       form.elements.through.value = budget.through || '';
     }
+    if (draft?.amount != null && mode.value === 'overall') {
+      overallInput.value = draft.amount;
+    }
+    if (key === 'custom') {
+      if (draft?.from) form.elements.from.value = draft.from;
+      if (draft?.through) form.elements.through.value = draft.through;
+    }
     updateDates();
     updateBudgetType();
+    if (draft?.amount != null && mode.value === 'categories') {
+      error.textContent = 'This budget uses category limits. Review those limits or explicitly switch to an overall budget.';
+      error.hidden = false;
+    }
     dialog.showModal();
+    return true;
   }
 
   const deleteDialog = get('budget-delete-dialog');
@@ -203,6 +238,84 @@ export function setupBudgets(getPurchases) {
     } finally {
       deleting = keep.disabled = confirmDelete.disabled = false;
     }
+  });
+
+  function openCategoryDialog() {
+    if (saving || deleting || categoryDialog.open) return;
+    categoryForm.reset();
+    categoryError.hidden = true;
+    categoryDialog.showModal();
+  }
+
+  function openLimitEditor(period, category) {
+    const budget = saved[period];
+    if (deleting || saving || !budget || !Object.hasOwn(budget.categories, category)) return;
+    editingLimit = { period, category, id: budget.id ?? period };
+    get('budget-category-title').textContent = 'Edit ' + category + ' limit';
+    get('budget-category-period').textContent = BUDGET_PERIODS[period] + ' budget';
+    limitForm.elements.amount.value = (budget.categories[category] / 100).toFixed(2);
+    limitError.hidden = true;
+    limitDialog.showModal();
+    limitForm.elements.amount.select();
+  }
+
+  function saveDialog(form, dialog, error, commit) {
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (saving) return;
+      const values = Object.fromEntries(new FormData(form));
+      const controls = [...form.elements];
+      saving = true;
+      for (const control of controls) control.disabled = true;
+      error.hidden = true;
+      try {
+        const afterClose = await commit(values);
+        dialog.close();
+        afterClose?.();
+      } catch (failure) {
+        error.textContent = failure.message || 'Could not save your changes.';
+        error.hidden = false;
+      } finally {
+        saving = false;
+        for (const control of controls) control.disabled = false;
+      }
+    });
+    dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+  }
+
+  async function saveJson(url, method, data) {
+    const response = await fetchAccountData(url, {
+      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    return result;
+  }
+
+  get('budget-category-add').addEventListener('click', openCategoryDialog);
+  get('budget-category-add-inline').addEventListener('click', openCategoryDialog);
+  get('custom-category-cancel').addEventListener('click', () => categoryDialog.close());
+  get('budget-category-cancel').addEventListener('click', () => limitDialog.close());
+  saveDialog(categoryForm, categoryDialog, categoryError, async ({ categoryName }) => {
+    const previous = new Set(getCategories());
+    const categories = await saveJson('/api/categories', 'POST', { name: categoryName });
+    onCategoriesChange(categories);
+    const name = categories.find(name => !previous.has(name));
+    if (dialog.open) {
+      addCategoryInputs();
+      return () => categoryInputs.get(name)?.focus();
+    }
+    const status = get('budget-category-status');
+    status.textContent = name + ' is available on purchases. Edit a category budget to set its limit.';
+    status.hidden = false;
+  });
+  saveDialog(limitForm, limitDialog, limitError, async ({ amount }) => {
+    const { period, id, category } = editingLimit;
+    saved[period] = await saveJson('/api/budgets/' + period, 'PATCH', { id, category, amount: centsFromInput(amount) });
+    render();
+    return () => get('budget-limits').querySelectorAll('[data-category]').forEach(card => {
+      if (card.dataset.category === category && card.dataset.period === period) card.querySelector('button').focus();
+    });
   });
 
   function renderManager(plans) {
@@ -235,7 +348,20 @@ export function setupBudgets(getPurchases) {
       const charts = text('div', '', 'budget-plan-charts');
       for (const choice of limits) {
         const card = text('div', '', 'budget-limit-chart');
-        card.append(text('h4', choice.name), progressChart(choice));
+        const title = text('h4', choice.name);
+        if (choice.name === 'Overall') card.append(title);
+        else {
+          card.dataset.category = choice.name;
+          card.dataset.period = choice.period;
+          const heading = text('div', '', 'budget-category-heading-row');
+          const editLimit = text('button', 'Edit limit', 'link-button');
+          editLimit.type = 'button';
+          editLimit.setAttribute('aria-label', 'Edit ' + choice.name + ' limit in ' + choice.title + ' budget');
+          editLimit.addEventListener('click', () => openLimitEditor(choice.period, choice.name));
+          heading.append(title, editLimit);
+          card.append(heading);
+        }
+        card.append(progressChart(choice));
         charts.append(card);
       }
       row.append(heading, charts);
@@ -245,7 +371,7 @@ export function setupBudgets(getPurchases) {
 
   function render() {
     if (!saved) return;
-    const choices = budgetProgress(saved, getPurchases());
+    const choices = budgetProgress(saved, getPurchases(), new Date(), spending);
     const plans = new Map();
     for (const choice of choices) {
       if (!plans.has(choice.period)) plans.set(choice.period, []);
@@ -284,7 +410,7 @@ export function setupBudgets(getPurchases) {
       const list = text('ul', '', 'budget-legend');
       for (const { name, spent, limit } of categoryLimits) {
         const item = text('li', name + ' ' + money(spent) + ' of ' + money(limit), spent > limit ? 'budget-over-limit' : '');
-        item.style.setProperty('--category-color', CATEGORY_COLORS[name]);
+        item.style.setProperty('--category-color', categoryColor(name));
         list.append(item);
       }
       const key = document.createElement('div');
@@ -310,13 +436,10 @@ export function setupBudgets(getPurchases) {
     period.disabled = mode.disabled = saving = save.disabled = cancel.disabled = true;
     error.hidden = true;
     const categories = byCategory ? categoryLimits() : {};
-    const limit = byCategory ? null : centsFromInput(overallInput.value);
+    const limit = byCategory ? fixedOverall : centsFromInput(overallInput.value);
     const dates = key === 'custom' ? { from: form.elements.from.value, through: form.elements.through.value } : {};
     try {
-      const response = await fetchAccountData('/api/budgets/' + key, { method: 'PUT',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit, categories, ...dates }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
+      const data = await saveJson('/api/budgets/' + key, 'PUT', { limit, categories, ...dates });
       saved[key] = data;
       render();
       dialog.close();
@@ -327,7 +450,10 @@ export function setupBudgets(getPurchases) {
       period.disabled = mode.disabled = saving = save.disabled = cancel.disabled = false;
     }
   });
-  return { render, async load() {
+  return { render, openEditor, choices: () => saved && Object.entries(BUDGET_PERIODS).flatMap(([period, label]) => {
+    const budget = saved[period];
+    return budget && limitsFor(budget).length ? [{ id: budget.id ?? period, label }] : [];
+  }), async load() {
     try {
       const response = await fetchAccountData('/api/budgets');
       if (!response.ok) throw new Error();

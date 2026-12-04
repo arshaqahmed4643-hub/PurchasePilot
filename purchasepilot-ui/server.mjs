@@ -6,6 +6,9 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { handleApi, json } from './api.mjs';
 import { openAccounts } from './accounts.mjs';
+import { createPhoneScanner } from './phone-scanner.mjs';
+import { setupGmailConnection } from './gmail-connection.mjs';
+import { createLocalEmailImport } from './local-email-import.mjs';
 
 const root = resolve(fileURLToPath(new URL('./dist/', import.meta.url)));
 const modules = fileURLToPath(new URL('./node_modules/', import.meta.url));
@@ -15,6 +18,7 @@ const mime = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.png': 'image/png',
   '.wasm': 'application/wasm',
   '.gz': 'application/gzip'
 };
@@ -37,8 +41,13 @@ function staticFile(pathname) {
   return target.startsWith(root + sep) ? target : null;
 }
 
-export async function startServer({ port = Number(process.env.PORT || 4173), dataDir = process.env.PURCHASEPILOT_DATA_DIR || defaultDataDirectory, deviceStorage } = {}) {
+export async function startServer({ port = Number(process.env.PORT || 4173), dataDir = process.env.PURCHASEPILOT_DATA_DIR || defaultDataDirectory, deviceStorage, openEmailFolder, gmailDemo } = {}) {
   const accounts = openAccounts(dataDir, deviceStorage);
+  const handlePhoneScanner = createPhoneScanner(accounts);
+  const gmail = setupGmailConnection(deviceStorage);
+  const localEmail = createLocalEmailImport(dataDir, openEmailFolder, gmailDemo && {
+    ...gmailDemo, owner: accounts.gmailDemoOwner, enable: accounts.enableGmailDemo,
+  });
   const server = http.createServer(async (req, res) => {
     const host = req.headers.host;
     const activePort = server.address().port;
@@ -64,9 +73,21 @@ export async function startServer({ port = Number(process.env.PORT || 4173), dat
           json(res, 401, { error: 'Sign in to continue.' });
           return;
         }
-        const libraryRead = req.method === 'GET' && (pathname === '/api/receipts' ||
-          /^\/api\/receipts\/[^/]+\/(?:image|email)$/.test(pathname));
-        const libraryDelete = req.method === 'DELETE' && /^\/api\/receipts\/[^/]+\/unlinked$/.test(pathname);
+        if (await handlePhoneScanner(req, res, account, pathname)) return;
+        if (['/api/email-import/scan', '/api/email-import/folder', '/api/email-import/gmail-shortcut'].includes(pathname)) {
+          if (expected !== account.username) return json(res, 401, { error: 'Sign in to continue.' });
+          await localEmail(req, res, pathname, account, accounts.storageFor(account));
+          return;
+        }
+        if (pathname === '/api/gmail/import' || pathname === '/api/gmail/connection') {
+          if (expected !== account.username) return json(res, 401, { error: 'Sign in to continue.' });
+          await gmail.handle(req, res, pathname, account, accounts.storageFor(account));
+          return;
+        }
+        const libraryRead = (req.method === 'GET' && (pathname === '/api/receipts' ||
+          /^\/api\/receipts\/[^/]+\/(?:image|email|pdf-fields|pdf)$/.test(pathname))) ||
+          /^\/api\/coverage\/receipt\/[\da-f-]{36}$/u.test(pathname);
+        const libraryDelete = req.method === 'DELETE' && /^\/api\/receipts\/[\da-f-]{36}(?:\/unlinked)?$/u.test(pathname);
         const sensitive = pathname === '/api/purchases/export' || pathname.startsWith('/api/purchases/private/') ||
           /^\/api\/(?:policy-documents\/[^/]+\/pdf|coverage\/[^/]+\/file)$/.test(pathname);
         const verified = () => accounts.sensitiveAccess(req, account);
@@ -75,7 +96,10 @@ export async function startServer({ port = Number(process.env.PORT || 4173), dat
           json(res, 403, { error: 'Verify your identity to access this information.' });
           return;
         }
-        await handleApi(req, res, accounts.storageFor(account), pathname, { summaries: accounts.hasMfa(account), verified, libraryVerified });
+        await handleApi(req, res, accounts.storageFor(account), pathname, {
+          summaries: accounts.hasMfa(account), verified, libraryVerified,
+          cardAccessUntil: () => accounts.cardAccessUntil(req, account),
+        });
         return;
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') {

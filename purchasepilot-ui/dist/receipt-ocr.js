@@ -1,5 +1,5 @@
 import { centsFromInput } from './model.js';
-import { purchaseDate, returnDeadline } from './receipt-date.js';
+import { purchaseDate, returnDeadline, warrantyExpiration } from './receipt-date.js';
 
 let scriptReady;
 
@@ -8,11 +8,11 @@ const categoryClues = [
   ['Clothing', /\b(clothing|apparel|outfitters|old navy|uniqlo)\b/i, /\b(shirts?|jeans|socks|pullover|hoodie|jacket|sneakers)\b/i],
   ['Home', /\b(home|hardware|furniture|ikea|lowe'?s)\b/i, /\b(desk lamp|desk mat|bedding|curtains|cookware|paint roller|bath towel)\b/i],
   ['Groceries', /\b(grocer(?:y|ies)?|supermarket|aldi|kroger|trader joe'?s|whole foods)\b/i, /\b(rolled oats|yogurt|apples|bananas|eggs|milk|produce|ground beef)\b/i],
-  ['Food', /\b(restaurant|pizzeria|cafe|coffee shop|diner|taqueria|bistro)\b/i, /\b(pizza|burritos?|cheeseburgers?|lattes?|cappuccinos?|espressos?|dine[- ]in|takeout)\b/i],
+  ['Food', /\b(restaurant|pizzeria|cafe|coffee|diner|taqueria|bistro)\b/i, /\b(pizza|burritos?|cheeseburgers?|lattes?|cappuccinos?|espressos?|dine[- ]in|takeout)\b/i],
   ['Health', /\b(pharmacy|health supply|cvs|walgreens|rite aid)\b/i, /\b(thermometer|cold pack|bandages|vitamins|ibuprofen|acetaminophen|first aid)\b/i],
 ];
 
-function suggestCategory(store, text) {
+export function suggestCategory(store, text) {
   const name = (store || '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’']/g, '').toLowerCase();
   const chains = [
     ['Food', /\b(starbucks|dunkin|mcdonalds|chipotle|panera|burger king|subway)\b/],
@@ -57,6 +57,22 @@ function loadTesseract() {
 }
 
 export async function scanReceipt(image, setProgress) {
+  if (['image/avif', 'image/bmp', 'image/gif'].includes(image.type)) {
+    const bitmap = await createImageBitmap(image);
+    const canvas = document.createElement('canvas');
+    try {
+      const scale = Math.min(1, 4096 / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    } finally {
+      bitmap.close();
+    }
+    image = canvas;
+  }
   const tesseract = await loadTesseract();
   const assets = new URL('/ocr/', location.origin);
   const worker = await new Promise((resolve, reject) => {
@@ -80,17 +96,28 @@ export async function scanReceipt(image, setProgress) {
   }
 }
 
-function merchantName(lines, sender) {
+function merchantName(lines, sender, { allowUnlabeledMerchant = true, excludedMerchants = [] } = {}) {
+  const normalizedName = name => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  const excluded = new Set(excludedMerchants.map(normalizedName));
   function clean(line) {
     const name = line.replace(/^[\s*#=~|_-]+|[\s*#=~|_-]+$/g, '')
       .replace(/\s+(?:store\s*)?#\s*\d+.*$/i, '').trim();
-    if (name.length > 80 || !/\p{L}{2}/u.test(name) ||
+    if (name.length > 80 || !/\p{L}{2}/u.test(name) || excluded.has(normalizedName(name)) ||
+        /^(?:united states(?: of america)?|u\.?s\.?a\.?|united kingdom|canada|australia|new zealand)$/i.test(name) ||
         /(?:@|https?:|www\.|\$|\d[.,]\d{2}\b|\d{3}[- )]+\d{3}|^\d+\s|\.(?:com|net|org)\b)/i.test(name) ||
-        /^(?:welcome|thank you|thanks|receipt|customer copy|merchant copy|sales receipt|tax invoice|invoice|order|cashier|register|terminal|transaction|store\s*(?:no|number|\d)|date|tel|phone|total|subtotal|qty|item|description|payment|no.?reply|notifications?|dear|hello|hi)\b/i.test(name) ||
+        /^(?:welcome|thank you|thanks|receipt|customer|buyer|bill to|billed to|ship to|sold to|prepared for|merchant copy|sales receipt|tax invoice|invoice|order|cashier|register|terminal|transaction|store\s*(?:no|number|\d)|date|tel|phone|total|subtotal|qty|item|description|payment|no.?reply|notifications?|dear|hello|hi)\b/i.test(name) ||
         /\b(?:avenue|street|boulevard|road)\s*$/i.test(name) || /,\s*[A-Z]{2}\s+\d{5}/i.test(name)) return;
     return name;
   }
-  const labeled = /^(?:merchant(?: name)?\s*[:=]|sold by\s*:?|welcome to\s+|receipt from\s+|store name\s*:)\s*(.+)$/i;
+  const sellerLabel = /^(?:(?:merchant(?: name)?|seller|vendor|store name)\s*[:=]|sold by\b\s*:?)\s*(.*)$/i;
+  const sellers = new Map();
+  for (const [index, line] of lines.slice(0, 160).entries()) {
+    const match = sellerLabel.exec(line);
+    const candidate = match && clean(match[1] || lines[index + 1] || '');
+    if (candidate) sellers.set(normalizedName(candidate), candidate);
+  }
+  if (sellers.size === 1) return sellers.values().next().value;
+  const labeled = /^(?:welcome to|receipt from)\s+(.+)$/i;
   const header = [];
   for (const line of lines.slice(0, 14)) {
     if (/^(?:sub\s*total|total|qty|description|item\s+price)\b/i.test(line) || /\d[.,]\d{2}\s*$/.test(line)) break;
@@ -104,27 +131,59 @@ function merchantName(lines, sender) {
     const candidate = clean(sender.replace(/\s+(?:order confirmations?|receipts?|notifications?)$/i, ''));
     if (candidate) return candidate;
   }
-  return header.map(clean).find(Boolean);
+  if (sellers.size > 1) return;
+  if (allowUnlabeledMerchant) {
+    return header.filter((_, index) => !/^(?:customer(?: name)?|buyer|bill(?:ed)? to|ship to|sold to|prepared for)\s*:?$/i.test(header[index - 1] || ''))
+      .map(clean).find(Boolean);
+  }
 }
 
-export function receiptFields(text, sender) {
-  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-  const store = merchantName(lines, sender);
-  let amount;
-  let totalPriority = -1;
-  for (const [index, line] of lines.entries()) {
-    const label = line.match(/^(grand\s+total|amount\s+(?:due|paid)|total\s+(?:due|paid|sale)|total)\b(?!\s+(?:tax|savings|items|discount|tender|change)\b)\s*[:=]?\s*(.*)$/i);
-    if (!label) continue;
-    const remainder = label[2] || lines[index + 1] || '';
-    const candidate = remainder.match(/^\$?\s*((?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})\s*(?:USD)?$/i)?.[1].replaceAll(',', '');
-    const priority = label[1].toLowerCase() === 'total' ? 0 : 1;
-    const cents = centsFromInput(candidate || '');
-    if (priority >= totalPriority && cents > 0 && cents <= 999999999) {
-      amount = candidate;
-      totalPriority = priority;
+export function receiptTotal(...sources) {
+  const candidates = [];
+  const pattern = /\b((?:grand|order|final)\s+total|total\s+(?:charged|paid|due|sale)|amount\s+(?:charged|paid|due)|total|(?:protection\s+)?plan\s+price)\b[\s:|=]*(?:[-–—][ \t]+)?(?:(?:USD|US\$|\$)\s*){0,2}((?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})(?![\d.,])/gi;
+  for (const source of sources) {
+    const text = source.replace(/\u00a0/g, ' ').replace(/^(?:[ \t]*>[ \t]?)+/gm, '');
+    for (const match of text.matchAll(pattern)) {
+      const prefix = text.slice(Math.max(text.lastIndexOf('\n', match.index - 1) + 1, match.index - 28), match.index);
+      if (/(?:sub|estimated|item|tax|savings|discount|line|shipping|handling|fee|refund)[ -]*$/i.test(prefix)) continue;
+      const suffix = text.slice(match.index + match[0].length);
+      if (/^[ \t]*(?:[-–—]|to\b)[ \t]*(?:USD|US\$|\$)?[ \t]*\d/i.test(suffix)) continue;
+      const amount = match[2].replaceAll(',', '');
+      const cents = centsFromInput(amount);
+      if (cents <= 0 || cents > 999999999) continue;
+      const label = match[1].toLowerCase().replace(/\s+/g, ' ');
+      const rank = label.endsWith('plan price') ? 0 : label === 'total' ? 1 : /^(?:grand|order|final) total$/.test(label) ? 3 : 2;
+      candidates.push({ amount, rank, evidence: match[0].replace(/\s+/g, ' ') });
     }
   }
+  const highest = Math.max(...candidates.map(candidate => candidate.rank));
+  const best = candidates.filter(candidate => candidate.rank === highest);
+  if (best.length && best.every(candidate => candidate.amount === best[0].amount)) return best[0];
+}
+
+export function receiptFields(text, sender, merchantOptions) {
+  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const store = merchantName(lines, sender, merchantOptions);
+  const amount = receiptTotal(text)?.amount;
   const date = purchaseDate(text);
-  return { store, date, amount, category: suggestCategory(store, text),
-    returnBy: returnDeadline(date, text) };
+  return { store, date, amount, item: receiptItem(lines), category: suggestCategory(store, text + '\n' + (merchantOptions?.categoryHint || '')),
+    returnBy: returnDeadline(date, text), warrantyEnd: warrantyExpiration(date, text) };
+}
+
+function receiptItem(lines) {
+  const labeled = lines.map(line => line.match(/^(?:item(?: name)?|product name|purchase description)\s*:\s*(.+)$/i)?.[1]).filter(Boolean);
+  const sellers = lines.flatMap((line, index) => /^sold by\s*:/i.test(line) ? [index] : []);
+  let title;
+  if (new Set(labeled).size === 1) {
+    [title] = labeled;
+  } else if (!labeled.length && sellers.length === 1 && lines.some(line => /^order summary$/i.test(line))) {
+    const seller = sellers[0];
+    const delivery = lines.findLastIndex((line, index) => index < seller && /^(?:delivered\b|your package (?:was|is)\b|arriving\b|shipped\b)/i.test(line));
+    const candidates = delivery < 0 ? [] : lines.slice(delivery + 1, seller);
+    if (candidates.length && candidates.length <= 5 && candidates.every(line =>
+      /[\p{L}]/u.test(line) && !/^(?:qty|quantity|order|return|shipping|sold by)\b/i.test(line))) {
+      title = candidates.join(' ').split(' | ')[0];
+    }
+  }
+  return title?.trim().slice(0, 120);
 }

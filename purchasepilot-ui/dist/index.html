@@ -1,9 +1,14 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#faf7f5"><title>PurchasePilot — Your purchases, organized</title><link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="./styles.css"><script type="module" src="./app.js"></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f9f7ef"><title>PurchasePilot — Your purchases, organized</title><link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="./styles.css"><script type="module" src="./app.js"></script></head>
 <body><a class="skip-link" href="#main">Skip to content</a><p id="account-startup-error" class="notice error" role="alert" hidden>Could not load your account. Reopen PurchasePilot to try again.</p><div id="app-shell" class="shell" hidden>
-<aside class="sidebar" aria-label="Main navigation"><a class="brand" href="#overview"><img class="brand-icon" src="./favicon.svg" width="24" height="24" alt=""><span>PurchasePilot</span></a><nav id="nav" aria-label="Sections"><a href="#overview" data-view="overview" class="nav-link active" aria-current="page"><span class="nav-icon" aria-hidden="true">⌂</span>Overview</a><a href="#purchases" data-view="purchases" class="nav-link"><span class="nav-icon" aria-hidden="true">🛒</span>Purchases</a><a href="#returns" data-view="returns" class="nav-link"><span class="nav-icon" aria-hidden="true">↶</span>Returns</a><a href="#warranties" data-view="warranties" class="nav-link"><span class="nav-icon" aria-hidden="true">♢</span>Warranties</a><a href="#policies" data-view="policies" class="nav-link"><span class="nav-icon" aria-hidden="true">▤</span>Policy Documents</a><a href="#budgets" data-view="budgets" class="nav-link"><span class="nav-icon" aria-hidden="true">$</span>Budgets</a><a href="#settings" data-view="settings" class="nav-link"><span class="nav-icon" aria-hidden="true">⚙</span>Settings</a></nav><small class="sidebar-foot">Your receipts stay on this device</small></aside>
-<main id="main" class="main" tabindex="-1"><div class="heading-row"><div><h1 id="page-title">Your purchases, organized.</h1><p id="page-subtitle">Keep receipts, deadlines, and warranties in one place.</p></div><div class="heading-actions"><button id="open-receipt-library" class="button secondary" type="button">Receipt Library</button><button id="add-receipt" class="button primary" type="button"><span aria-hidden="true">＋</span> Add Receipt</button></div></div><div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
-<section class="stats" aria-label="Purchase summary"><article class="stat-card"><span class="stat-icon mint" aria-hidden="true">🛒</span><div><span class="stat-label">This month</span><strong id="month-spend">$0.00</strong><small id="month-count">0 purchases</small></div></article><article class="stat-card"><span class="stat-icon peach" aria-hidden="true">▣</span><div><span class="stat-label">Returns closing soon</span><strong id="returns-count">0 items</strong><small>Within the next 7 days</small></div></article><article class="stat-card"><span class="stat-icon mint" aria-hidden="true">♢</span><div><span class="stat-label">Active warranties</span><strong id="warranties-count">0 items</strong><small>Based on saved dates</small></div></article></section>
+<aside class="sidebar" aria-label="Main navigation"><a class="brand" href="#overview"><img class="brand-icon" src="./favicon.svg" width="24" height="24" alt=""><span>PurchasePilot</span></a><nav id="nav" aria-label="Sections"><a href="#overview" data-view="overview" class="nav-link active" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false"><rect x="3" y="3" width="8" height="11" rx="1.6"/><rect x="15" y="3" width="6" height="6" rx="1.6"/><rect x="15" y="13" width="6" height="8" rx="1.6"/><rect x="3" y="18" width="8" height="3" rx="1.3"/></svg>Dashboard</a><a href="#purchases" data-view="purchases" class="nav-link"><span class="nav-icon" aria-hidden="true">🛒</span>Purchases</a><a href="#returns" data-view="returns" class="nav-link"><span class="nav-icon" aria-hidden="true">↶</span>Returns &amp; Refunds</a><a href="#warranties" data-view="warranties" class="nav-link"><span class="nav-icon" aria-hidden="true">♢</span>Warranties</a><a href="#policies" data-view="policies" class="nav-link"><span class="nav-icon" aria-hidden="true">▤</span>Cards &amp; Policies</a><a href="#budgets" data-view="budgets" class="nav-link"><span class="nav-icon" aria-hidden="true">$</span>Budgets</a><a href="#settings" data-view="settings" class="nav-link"><span class="nav-icon" aria-hidden="true">⚙</span>Settings</a></nav><small class="sidebar-foot">Your receipts stay on this device</small></aside>
+<main id="main" class="main" tabindex="-1"><div class="heading-row"><div><h1 id="page-title">Dashboard</h1><p id="page-subtitle">Keep receipts, deadlines, and warranties in one place.</p></div><div class="heading-actions"><button id="open-receipt-library" class="button secondary" type="button">Receipt Library</button><button id="add-receipt" class="button primary" type="button" aria-keyshortcuts="Control+N Meta+N" title="Add Receipt (Ctrl+N)"><span aria-hidden="true">＋</span> Add Receipt</button></div></div><div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+<div id="email-import-notice" class="notice" role="status" aria-live="polite" hidden><span id="email-review-count"></span><a id="email-review-link" href="#email-import-notice">review</a>.</div>
+<nav id="returns-refunds-tabs" class="returns-refunds-tabs" aria-label="Returns and refunds views" hidden>
+  <a href="#returns" data-tracking-view="returns">Returns</a>
+  <a href="#refunds" data-tracking-view="refunds">Refunds</a>
+</nav>
+<section class="stats" aria-label="Purchase summary"><button type="button" class="stat-card" data-dashboard-summary="month" aria-haspopup="dialog"><span class="stat-icon mint" aria-hidden="true">🛒</span><span class="stat-copy"><span class="stat-label">This month</span><strong id="month-spend">$0.00</strong><small id="month-count">0 purchases</small></span><span class="stat-chevron" aria-hidden="true">›</span></button><button type="button" class="stat-card" data-dashboard-summary="returns" aria-haspopup="dialog"><span class="stat-icon peach" aria-hidden="true">▣</span><span class="stat-copy"><span class="stat-label">Returns closing soon</span><strong id="returns-count">0 items</strong><small>Within the next 7 days</small></span><span class="stat-chevron" aria-hidden="true">›</span></button><button type="button" class="stat-card" data-dashboard-summary="warranties" aria-haspopup="dialog"><span class="stat-icon mint" aria-hidden="true">♢</span><span class="stat-copy"><span class="stat-label">Active warranties</span><strong id="warranties-count">0 items</strong><small>Based on saved dates</small></span><span class="stat-chevron" aria-hidden="true">›</span></button></section>
 <div class="content-grid"><div class="left-column"><section class="panel purchases-panel" aria-labelledby="purchases-title"><div class="panel-heading purchase-panel-heading">
   <div class="purchase-heading-text"><h2 id="purchases-title">Recent purchases</h2><span id="purchase-total" class="panel-count"></span></div>
   <button id="edit-history" class="button secondary" type="button" aria-controls="history-bulk" aria-expanded="false" hidden>Edit</button>
@@ -11,7 +16,7 @@
 <div id="history-bulk" class="history-toolbar" hidden>
   <label><input id="select-history" type="checkbox"> Select all</label>
   <button id="delete-selected" type="button" class="button danger" disabled>Delete selected</button>
-</div><div id="table-wrap" class="table-wrap"><table><thead><tr><th id="history-check-heading" hidden><span class="sr-only">Select</span></th><th>Item</th><th id="purchase-store-heading">Store</th><th id="purchase-category-heading" hidden>Category</th><th id="purchase-date-heading">Purchased</th><th id="purchase-added-heading" hidden>Date added</th><th class="amount">Total</th><th id="purchase-status-heading" hidden>Status</th><th><span class="sr-only">Action</span></th></tr></thead><tbody id="purchase-rows"></tbody></table></div><div id="empty-purchases" class="empty-state" hidden><span class="empty-icon" aria-hidden="true">▤</span><h3>No receipts yet</h3><p>Add a receipt to see your purchases and spending here.</p><button class="button primary" id="empty-add" type="button">Add Receipt</button></div><div id="empty-returns" class="empty-state" hidden><h3>No tracked returns yet</h3><p>Add a return deadline or record a return in any purchase's details.</p><a class="button secondary" href="#purchases">Go to Purchases</a></div><div id="empty-warranties" class="empty-state" hidden><h3>No warranties saved yet</h3><p>Edit a purchase to add its warranty expiration date.</p><a class="button secondary" href="#purchases">Go to Purchases</a></div><div id="no-matches" class="empty-state" hidden><h3>No matching purchases</h3><p>Change or clear your filters.</p></div><div id="purchase-filters" class="filters" hidden><input type="search" id="purchase-search" placeholder="Search purchases" aria-label="Search purchases"><select id="category-filter" aria-label="Filter by category"><option value="">All categories</option><option>Electronics</option><option>Clothing</option><option>Home</option><option>Groceries</option><option>Food</option><option>Health</option><option>Other</option></select>
+</div><div id="table-wrap" class="table-wrap"><table><thead><tr><th id="history-check-heading" hidden><span class="sr-only">Select</span></th><th>Item</th><th id="purchase-store-heading">Store</th><th id="purchase-category-heading" hidden>Category</th><th id="purchase-date-heading">Purchased</th><th id="purchase-added-heading" hidden>Date added</th><th class="amount">Total</th><th id="purchase-status-heading" hidden>Status</th><th><span class="sr-only">Action</span></th></tr></thead><tbody id="purchase-rows"></tbody></table></div><div id="empty-purchases" class="empty-state" hidden><span class="empty-icon" aria-hidden="true">▤</span><h3>No receipts yet</h3><p>Add a receipt to see your purchases and spending here.</p><button class="button primary" id="empty-add" type="button">Add Receipt</button></div><div id="empty-returns" class="empty-state" hidden><h3>No tracked returns yet</h3><p>Add a return deadline or record a return in any purchase's details.</p><a class="button secondary" href="#purchases">Go to Purchases</a></div><div id="empty-warranties" class="empty-state" hidden><h3>No warranties saved yet</h3><p>Edit a purchase to add its warranty expiration date.</p><a class="button secondary" href="#purchases">Go to Purchases</a></div><div id="no-matches" class="empty-state" hidden><h3>No matching purchases</h3><p>Change or clear your filters.</p></div><div id="purchase-filters" class="filters" hidden><input type="search" id="purchase-search" aria-keyshortcuts="Control+F Meta+F" title="Search purchases (Ctrl+F)" placeholder="Search purchases" aria-label="Search purchases"><select id="category-filter" aria-label="Filter by category"><option value="">All categories</option><option>Electronics</option><option>Clothing</option><option>Home</option><option>Groceries</option><option>Food</option><option>Health</option><option>Other</option></select>
 <div id="purchase-history-filters" class="purchase-history-filters" hidden>
   <label>Sort by
     <select id="purchase-sort">
@@ -42,7 +47,7 @@
   </label>
   <button id="reset-purchase-filters" class="link-button" type="button">Clear filters</button>
 </div>
-</div></section><section class="panel category-panel" aria-labelledby="category-title"><div class="panel-heading"><h2 id="category-title">Spending by category</h2></div><div id="category-summary" class="category-summary"></div></section>
+</div></section>
 <section id="spending-trend-panel" class="panel" aria-labelledby="spending-trend-title">
   <div class="panel-heading"><h2 id="spending-trend-title">Spending trend</h2><span class="panel-count">Last 6 months</span></div>
   <div id="spending-trend"></div>
@@ -51,23 +56,64 @@
   <div class="panel-heading"><h2 id="budget-title">Budget</h2><select id="budget-view" aria-label="Displayed budget" hidden></select></div>
   <div class="category-summary"><div id="budget-summary"></div><div id="budget-alerts" role="status" aria-live="polite"></div><a href="#budgets" class="link-button">Manage budgets</a></div>
 </section>
-</div><div class="right-column"><section class="panel reminders-panel" aria-labelledby="returns-title"><div class="panel-heading"><h2 id="returns-title">Upcoming return deadlines</h2></div><div id="return-list" class="reminder-list"></div><p class="footnote">Dates come from your entries — confirm store policy.</p></section><section class="panel reminders-panel" aria-labelledby="warranty-title"><div class="panel-heading"><h2 id="warranty-title">Warranty reminders</h2></div><div id="warranty-list" class="reminder-list"></div></section>
-<section id="attention-panel" class="panel" aria-labelledby="attention-title">
-  <div class="panel-heading"><h2 id="attention-title">Needs attention</h2></div>
+</div><div class="right-column"><section id="attention-panel" class="panel" aria-labelledby="attention-title">
+  <div class="panel-heading"><h2 id="attention-title" tabindex="-1">Needs attention</h2><button id="clear-attention" class="button secondary" type="button" hidden>Clear all</button></div>
+  <p id="attention-status" class="sr-only" role="status"></p>
   <div id="attention-list"></div>
 </section>
-</div></div><section id="policy-panel" class="panel" aria-labelledby="policy-library-title" hidden>
-  <h2 id="policy-library-title">Saved documents</h2>
-  <form id="policy-upload-form">
-    <label for="policy-file">Upload a PDF (up to 20 MiB)</label>
-    <div class="policy-upload-controls">
-      <input id="policy-file" type="file" accept=".pdf,application/pdf" required>
-      <button id="policy-upload" class="button primary" type="submit">Save PDF</button>
+<section id="dashboard-refunds" class="panel" aria-labelledby="dashboard-refund-title">
+  <div class="panel-heading"><h2 id="dashboard-refund-title">Current refunds</h2><a id="dashboard-refund-all" class="link-button" href="#refunds">View refunds</a></div>
+  <div id="dashboard-refund-list" class="refund-list"></div>
+</section><section class="panel reminders-panel" aria-labelledby="returns-title"><div class="panel-heading"><h2 id="returns-title">Upcoming return deadlines</h2></div><div id="return-list" class="reminder-list"></div><p class="footnote">Dates come from your entries — confirm store policy.</p></section><section class="panel reminders-panel" aria-labelledby="warranty-title"><div class="panel-heading"><h2 id="warranty-title">Warranty reminders</h2></div><div id="warranty-list" class="reminder-list"></div></section>
+
+</div>
+<section class="panel category-panel" aria-labelledby="category-title"><div class="panel-heading"><h2 id="category-title">Spending by category</h2></div><div id="category-summary" class="category-summary"></div></section>
+</div>
+<div id="refunds-page" hidden>
+  <div class="refund-page-actions">
+    <button id="refund-import" class="button primary" type="button">Import refund email</button>
+    <input id="refund-upload" type="file" accept=".eml,message/rfc822" multiple hidden>
+    <p id="refund-feedback" role="status"></p>
+  </div>
+  <section class="panel" aria-labelledby="refund-active-title">
+    <div class="panel-heading"><h2 id="refund-active-title">Current refunds</h2></div>
+    <div id="refund-active-list" class="refund-list"></div>
+  </section>
+  <section class="panel" aria-labelledby="refund-history-title">
+    <div class="panel-heading"><h2 id="refund-history-title">Received refunds</h2></div>
+    <div id="refund-history-list" class="refund-list"></div>
+  </section>
+  <section id="refund-closed" class="panel" aria-labelledby="refund-closed-title" hidden>
+    <div class="panel-heading"><h2 id="refund-closed-title">Declined refunds</h2></div>
+    <div id="refund-closed-list" class="refund-list"></div>
+  </section>
+</div>
+<div id="policy-panel" hidden>
+  <section class="panel card-benefits-panel" aria-labelledby="card-benefits-title">
+    <div class="panel-heading">
+      <h2 id="card-benefits-title">Card benefits</h2>
+      <button class="button primary" id="card-add" type="button" disabled>Add credit card</button>
     </div>
-  </form>
-  <p id="policy-feedback" role="status"></p>
-  <div id="policy-list"></div>
-</section>
+    <p id="card-benefits-status" class="card-benefits-copy" role="status">Saved cards are locked.</p>
+    <button id="card-view" class="button secondary" type="button" hidden>View saved cards</button>
+    <div id="card-benefits-content" hidden>
+      <div id="saved-cards-list" class="saved-cards-list" role="group" aria-label="Saved credit cards"></div>
+      <div id="card-benefits-detail" class="card-benefits-detail"></div>
+    </div>
+  </section>
+  <section class="panel policy-documents-panel" aria-labelledby="policy-library-title">
+    <h2 id="policy-library-title">Policy documents</h2>
+    <form id="policy-upload-form">
+      <label for="policy-file">Upload a PDF (up to 20 MiB)</label>
+      <div class="policy-upload-controls">
+        <input id="policy-file" type="file" accept=".pdf,application/pdf" required>
+        <button id="policy-upload" class="button primary" type="submit">Save PDF</button>
+      </div>
+    </form>
+    <p id="policy-feedback" role="status"></p>
+    <div id="policy-list"></div>
+  </section>
+</div>
 <section id="coverage-panel" class="panel settings-panel" aria-labelledby="coverage-title" hidden>
   <div class="coverage-heading">
     <h2 id="coverage-title">Protection plans</h2>
@@ -77,30 +123,253 @@
   <div id="coverage-list"></div>
 </section>
 <section id="budget-manager" class="panel settings-panel" hidden>
-  <div class="coverage-heading"><h2>Budget limits</h2><button class="button secondary" type="button" id="budget-add" hidden>Add another budget</button></div>
+  <div class="coverage-heading"><h2>Budget limits</h2><div class="budget-plan-actions">
+    <button class="button secondary" type="button" id="budget-category-add">Add custom category</button>
+    <button class="button secondary" type="button" id="budget-add" hidden>Add another budget</button>
+  </div></div>
+  <p id="budget-category-status" class="muted-text" role="status" hidden></p>
   <div id="budget-limits"></div>
   <button class="button primary" type="button" id="budget-create" disabled>Create budget +</button>
-</section><section id="settings-panel" class="panel settings-panel" hidden>
-  <h2>Account</h2>
-  <p>Signed in as <strong id="account-name"></strong>.</p>
-  <form id="account-email-form">
-    <label for="settings-email">Sign-in email</label>
-    <div class="account-email-controls">
-      <input id="settings-email" type="email" autocomplete="email" required maxlength="254">
-      <button id="view-account-email" class="button secondary" type="button">View saved email</button>
-      <button id="save-account-email" class="button secondary" type="submit">Save email</button>
-    </div>
-    <p id="account-email-status" role="status">Use this email or your username to sign in.</p>
-  </form>
-  <section id="mfa-settings" aria-labelledby="mfa-title">
-    <h2 id="mfa-title">Two-step verification</h2>
-    <p id="mfa-status"></p>
-    <button id="mfa-open" class="button secondary" type="button">Set up authenticator</button>
+</section><section id="settings-panel" hidden>
+  <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+    <button id="settings-general-tab" type="button" role="tab" aria-controls="settings-general" aria-selected="true">General</button>
+    <button id="settings-accessibility-tab" type="button" role="tab" aria-controls="settings-accessibility" aria-selected="false" tabindex="-1">Accessibility</button>
+    <button id="settings-account-tab" type="button" role="tab" aria-controls="settings-account" aria-selected="false" tabindex="-1">Account Info</button>
+    <button id="settings-personal-tab" type="button" role="tab" aria-controls="settings-personal" aria-selected="false" tabindex="-1">Personal Preferences</button>
+    <button id="settings-integrations-tab" type="button" role="tab" aria-controls="settings-integrations" aria-selected="false" tabindex="-1">Data &amp; Integrations</button>
+  </div>
+  <section id="settings-general" class="panel settings-card" role="tabpanel" aria-labelledby="settings-general-tab">
+    <h2>Startup and purchase history</h2>
+    <form data-preferences>
+      <div class="preferences-fields">
+        <label>Start on
+          <select name="startupView">
+            <option value="overview">Dashboard</option><option value="purchases">Purchases</option><option value="returns">Returns &amp; Refunds · Returns</option><option value="refunds">Returns &amp; Refunds · Refunds</option>
+            <option value="warranties">Warranties</option><option value="policies">Cards &amp; Policies</option><option value="budgets">Budgets</option>
+          </select>
+        </label>
+        <label>Default purchase history sort
+          <select name="purchaseSort">
+            <option value="added-newest">Date added, newest first</option><option value="added-oldest">Date added, oldest first</option>
+            <option value="purchased-newest">Purchase date, newest first</option>
+            <option value="total-highest">Total, highest first</option><option value="total-lowest">Total, lowest first</option>
+          </select>
+        </label>
+        <label>Number of recent purchases on Dashboard
+          <select name="recentPurchaseCount"><option value="5">5</option><option value="10">10</option><option value="15">15</option></select>
+        </label>
+      </div>
+      <div class="preferences-actions">
+        <button class="button primary" type="submit">Save preferences</button>
+        <button class="button secondary" type="button" data-reset-preferences>Restore defaults</button>
+        <p class="preferences-status" role="status"></p>
+      </div>
+    </form>
   </section>
-  <button id="sign-out" class="button secondary" type="button">Sign out</button>
-  <div class="settings-receipts"><h2>Receipt data</h2><p>Your purchases and receipt photos are saved to this account on this device.</p><button id="export-data" class="button secondary" type="button">Export receipts as JSON</button></div>
-</section></main></div>
-<dialog id="history-editor" aria-labelledby="history-editor-title"><form id="history-picker"><div class="dialog-heading"><div><h2 id="history-editor-title">Delete selected purchases?</h2><p id="bulk-message"></p></div></div><div class="dialog-actions"><button id="cancel-history-edit" class="button secondary" type="button" autofocus>Cancel</button><button id="confirm-bulk" class="button danger" type="submit">Delete purchases</button></div></form></dialog><dialog id="receipt-dialog" aria-labelledby="dialog-title"><form id="receipt-form" novalidate><div class="dialog-heading"><div><h2 id="dialog-title">Add Receipt</h2><p id="receipt-form-guidance">Enter the details from your purchase.</p></div><button type="button" class="close-button" data-close-form aria-label="Close">×</button></div><div class="form-body receipt-form-layout"><details id="receipt-form-photo" hidden><summary>Original receipt</summary><div class="receipt-form-preview"><img id="receipt-form-photo-image" class="receipt-photo" alt="Original receipt photo"><pre id="email-preview" hidden></pre><a id="email-download" class="button secondary" download="confirmation.eml" hidden>Download original email</a></div></details><div class="receipt-form-fields"><div class="form-grid"><label>Store / merchant name <span>*</span><input name="store" required maxlength="80" autocomplete="organization" placeholder="e.g. Best Buy"></label><label>Item / purchase description <span>*</span><input name="item" required maxlength="120" placeholder="e.g. Wireless headphones"></label><label>Purchase date <span>*</span><input name="date" type="date" required></label><label>Total amount <span>*</span><div class="amount-input"><b>$</b><input name="amount" type="number" inputmode="decimal" min="0.01" max="9999999.99" step="0.01" required placeholder="0.00"></div></label><label>Category<select name="category"><option>Electronics</option><option>Clothing</option><option>Home</option><option>Groceries</option><option>Food</option><option>Health</option><option selected>Other</option></select></label></div><details id="receipt-form-options"><summary>Additional details</summary><div class="form-grid"><label>Payment method<input name="payment" maxlength="60" placeholder="e.g. Cash, debit, Visa"></label><label>Return deadline <small>(optional)</small><input name="returnBy" type="date"></label><label>Warranty expiration <small>(optional)</small><input name="warrantyEnd" type="date"></label><label class="full">Notes <small>(optional)</small><textarea name="notes" rows="3" maxlength="1000" placeholder="Anything else to remember"></textarea></label></div><fieldset class="policy-editor"><legend>Link policy documents</legend><p id="policy-editor-hint"></p><div id="policy-choices"></div></fieldset></details><label class="receipt-budget-option"><input type="checkbox" name="countTowardsBudget" checked> Count this purchase toward my budgets</label><p id="form-error" class="form-error" role="alert" hidden></p></div></div><div class="dialog-actions"><button type="button" class="button secondary" data-close-form>Cancel</button><button type="submit" class="button primary" id="save-button">Save Receipt</button></div></form></dialog><dialog id="detail-dialog" aria-labelledby="detail-title"><div id="detail-content"></div></dialog>
+  <section id="settings-accessibility" class="panel settings-card" role="tabpanel" aria-labelledby="settings-accessibility-tab" hidden>
+    <h2>Appearance and accessibility</h2>
+    <form data-preferences>
+      <div class="preferences-fields">
+        <label>Text size
+          <select name="textSize"><option value="standard">Standard</option><option value="large">Large</option><option value="extra-large">Extra large</option></select>
+        </label>
+        <label>Contrast
+          <select name="contrast"><option value="standard">Standard</option><option value="high">High contrast</option></select>
+        </label>
+        <label>Motion
+          <select name="motion"><option value="system">Follow system</option><option value="reduce">Reduce motion</option></select>
+        </label>
+        <label class="preference-checkbox"><input name="strongFocus" type="checkbox"> Make keyboard focus easier to see</label>
+      </div>
+      <div class="preferences-actions">
+        <button class="button primary" type="submit">Save preferences</button>
+        <button class="button secondary" type="button" data-reset-preferences>Restore defaults</button>
+        <p class="preferences-status" role="status"></p>
+      </div>
+    </form>
+  </section>
+  <section id="settings-personal" class="panel settings-card" role="tabpanel" aria-labelledby="settings-personal-tab" hidden>
+    <h2>Receipts, budgets, and Scout</h2>
+    <form data-preferences>
+      <div class="preferences-fields">
+        <label>Default purchase category
+          <select name="defaultCategory">
+            <option value="Other">Other</option><option value="Electronics">Electronics</option><option value="Clothing">Clothing</option>
+            <option value="Home">Home</option><option value="Groceries">Groceries</option><option value="Food">Food</option><option value="Health">Health</option>
+          </select>
+        </label>
+        <label>Open Scout in
+          <select name="scoutView"><option value="sidebar">Sidebar</option><option value="fullscreen">Full screen</option></select>
+        </label>
+        <label class="preference-checkbox"><input name="autoCrop" type="checkbox" checked> Enable Auto Crop when starting a camera scan</label>
+        <label class="preference-checkbox"><input name="countNewPurchases" type="checkbox" checked> Count new purchases toward budgets by default</label>
+        <label class="preference-checkbox"><input name="expandReceiptDetails" type="checkbox"> Always expand Additional details when reviewing uploads</label>
+      </div>
+      <div class="preferences-actions">
+        <button class="button primary" type="submit">Save preferences</button>
+        <button class="button secondary" type="button" data-reset-preferences>Restore defaults</button>
+        <p class="preferences-status" role="status"></p>
+      </div>
+    </form>
+  </section>
+  <section id="settings-account" role="tabpanel" aria-labelledby="settings-account-tab" hidden>
+    <div class="panel settings-card">
+      <h2>Account and security</h2>
+      <p>Signed in as <strong id="account-name"></strong>.</p>
+      <form id="account-email-form">
+        <label for="settings-email">Sign-in email</label>
+        <div class="account-email-controls">
+          <input id="settings-email" type="email" autocomplete="email" required maxlength="254">
+          <button id="view-account-email" class="button secondary" type="button">View saved email</button>
+          <button id="save-account-email" class="button secondary" type="submit">Save email</button>
+        </div>
+        <p id="account-email-status" role="status">Use this email or your username to sign in.</p>
+      </form>
+      <section id="mfa-settings" aria-labelledby="mfa-title">
+        <h3 id="mfa-title">Two-step verification</h3>
+        <p id="mfa-status"></p>
+        <button id="mfa-open" class="button secondary" type="button">Set up authenticator</button>
+      </section>
+      <button id="sign-out" class="button secondary" type="button">Sign out</button>
+    </div>
+  </section>
+  <section id="settings-integrations" class="settings-grid" role="tabpanel" aria-labelledby="settings-integrations-tab" hidden>
+    <section id="local-email-settings" class="panel settings-card" aria-labelledby="local-email-title" hidden>
+      <h2 id="local-email-title">Gmail demo shortcut</h2>
+      <p>Click the PurchasePilot cap on an open Gmail message in Chrome. Complete receipts appear in Purchases. Emails with missing details appear under Pending Receipts.</p>
+      <button id="setup-gmail-shortcut" class="button primary" type="button" hidden>Set up Gmail button</button>
+      <button id="open-email-import-folder" class="button secondary" type="button">Open import folder</button>
+      <p id="gmail-shortcut-status" role="status" hidden></p>
+      <p id="local-email-status" role="status" hidden></p>
+    </section>
+    <section class="panel settings-card" aria-labelledby="receipt-data-title">
+      <h2 id="receipt-data-title">Receipt data</h2>
+      <p>Your purchases and receipt files are saved to this account on this device.</p>
+      <button id="export-data" class="button secondary" type="button">Export receipts as JSON</button>
+    </section>
+    <section class="panel settings-card" aria-labelledby="gmail-settings-title">
+      <h2 id="gmail-settings-title">Gmail</h2>
+      <p>Save an open Gmail message to Pending Receipts from the PurchasePilot add-on.</p>
+      <a id="gmail-install" class="button secondary" target="_blank" rel="noopener" hidden>Install Gmail add-on</a>
+      <form id="gmail-connect-form" hidden>
+        <label for="gmail-code">Pairing code from the Gmail add-on</label>
+        <div class="account-email-controls">
+          <input id="gmail-code" class="gmail-code" type="text" maxlength="22" autocomplete="off" spellcheck="false" required>
+          <button id="gmail-connect" class="button primary" type="submit">Connect Gmail</button>
+        </div>
+      </form>
+      <button id="gmail-disconnect" class="button secondary" type="button" hidden>Disconnect Gmail</button>
+      <p id="gmail-settings-status" role="status"></p>
+    </section>
+  </section>
+</section>
+<button id="open-assistant" class="assistant-launch" type="button" aria-haspopup="dialog" aria-controls="assistant-dialog" aria-expanded="false" aria-label="Ask Scout">
+  <img src="./scout.svg" alt="" width="64" height="64">
+  <span class="assistant-tooltip" aria-hidden="true">Ask Scout</span>
+</button></main></div>
+<dialog id="assistant-dialog" data-view="sidebar" aria-labelledby="assistant-title">
+  <div class="dialog-heading">
+    <div><h2 id="assistant-title">Ask Scout</h2><p>Messages, sent attachments, and voice recordings go to OpenAI. Purchase lookups and receipt imports run on this device.</p></div>
+    <div class="assistant-window-controls">
+      <button id="fullscreen-assistant" class="assistant-icon-button" type="button" aria-label="Full screen" title="Full screen">
+        <svg class="assistant-fullscreen-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
+        <svg class="assistant-restore-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4"/></svg>
+      </button>
+      <button id="close-assistant" class="assistant-icon-button" type="button" aria-label="Minimize Scout" title="Minimize Scout">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+      </button>
+    </div>
+  </div>
+  <div id="assistant-transcript" class="assistant-transcript" role="log" aria-label="Conversation">
+    <p class="assistant-message assistant">Ask about your purchases or attach a screenshot, PDF, or other file for Scout to look at.</p>
+  </div>
+  <form id="assistant-form">
+    <p id="assistant-status" role="status"></p>
+    <ul id="assistant-attached-files" aria-label="Files attached to your message" hidden></ul>
+    <div class="assistant-composer">
+      <button id="assistant-attach" class="assistant-icon-button" type="button" aria-label="Attach files" title="Attach files">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <input id="assistant-file-input" type="file" multiple hidden>
+      <label for="assistant-prompt" class="sr-only">Message</label>
+      <textarea id="assistant-prompt" maxlength="2000" rows="1" placeholder="Message Scout" autofocus></textarea>
+      <button id="assistant-mic" class="assistant-icon-button" type="button" aria-label="Dictate message" title="Dictate message" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-3 0h6"/></svg>
+      </button>
+      <button id="assistant-send" class="assistant-icon-button assistant-send" type="submit" aria-label="Send message" title="Send message">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
+      </button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dashboard-summary-dialog" aria-labelledby="dashboard-summary-title" aria-describedby="dashboard-summary-description">
+  <div class="dialog-heading">
+    <div><h2 id="dashboard-summary-title"></h2><p id="dashboard-summary-description"></p></div>
+    <form method="dialog"><button type="submit" class="close-button" aria-label="Close dashboard details">×</button></form>
+  </div>
+  <div class="detail-body" id="dashboard-summary-content"></div>
+</dialog>
+<dialog id="refund-dialog" aria-labelledby="refund-dialog-title">
+  <div class="dialog-heading">
+    <h2 id="refund-dialog-title">Refund details</h2>
+    <button id="refund-dialog-close" class="close-button" type="button" aria-label="Close">×</button>
+  </div>
+  <div class="form-body refund-edit">
+    <div id="refund-dialog-details"></div>
+    <form id="refund-details-form" class="refund-edit-fields">
+      <div class="form-grid">
+        <label>Refund description<input name="item" maxlength="120"></label>
+        <label>Merchant<input name="merchant" maxlength="80"></label>
+        <label>Refund amount (USD)<input name="cents" type="number" inputmode="decimal" min="0.01" max="9999999.99" step="0.01"></label>
+        <label>Date requested<input name="requestedOn" type="date"></label>
+        <label>Date initiated<input name="initiatedOn" type="date"></label>
+        <label>First expected date<input name="expectedFrom" type="date"></label>
+        <label>Expected by<input name="expectedBy" type="date"></label>
+      </div>
+      <button class="button primary" type="submit">Save refund details</button>
+    </form>
+    <div class="refund-edit-fields">
+      <label>Linked purchase<select id="refund-purchase"></select></label>
+      <p id="refund-link-note" class="muted-text"></p>
+      <button id="refund-save-link" class="button secondary" type="button">Save purchase link</button>
+    </div>
+    <form id="refund-received-form" class="refund-edit-fields">
+      <div class="form-grid">
+        <label>Date received<input id="refund-received-date" type="date" required></label>
+      </div>
+      <button id="refund-mark-received" class="button primary" type="submit">Mark as received</button>
+      <button id="refund-undo-received" class="button secondary" type="button" hidden>Undo confirmation</button>
+    </form>
+    <p id="refund-edit-error" class="form-error" role="alert"></p>
+  </div>
+</dialog>
+<dialog id="history-editor" aria-labelledby="history-editor-title"><form id="history-picker"><div class="dialog-heading"><div><h2 id="history-editor-title">Delete selected purchases?</h2><p id="bulk-message"></p></div></div><div class="dialog-actions"><button id="cancel-history-edit" class="button secondary" type="button" autofocus>Cancel</button><button id="confirm-bulk" class="button danger confirm-delete" type="submit">Delete purchases</button></div></form></dialog><dialog id="receipt-dialog" aria-labelledby="dialog-title"><form id="receipt-form" novalidate><div class="dialog-heading"><div><h2 id="dialog-title">Add Receipt</h2><p id="receipt-form-guidance">Enter the details from your purchase.</p></div><button type="button" class="close-button" data-close-form aria-label="Close">×</button></div><div class="form-body receipt-form-layout"><details id="receipt-form-photo" hidden><summary>Original receipt</summary><div class="receipt-form-preview"><img id="receipt-form-photo-image" class="receipt-photo" alt="Original receipt photo"><div id="receipt-pdf-preview" hidden></div><pre id="email-preview" hidden></pre><a id="email-download" class="button secondary" download="confirmation.eml" hidden>Download original email</a></div></details><div class="receipt-form-fields"><div id="receipt-coverage-suggestion" hidden><p id="receipt-coverage-summary"></p><button id="receipt-coverage-review" class="button secondary" type="button">Review protection plan</button></div><div class="form-grid"><label>Store / merchant name <span>*</span><input name="store" required maxlength="80" autocomplete="organization" placeholder="e.g. Best Buy"></label><label>Item / purchase description <span>*</span><input name="item" required maxlength="120" placeholder="e.g. Wireless headphones"></label><label>Purchase date <span>*</span><input name="date" type="date" required></label><label>Total amount <span>*</span><div class="amount-input"><b>$</b><input name="amount" type="number" inputmode="decimal" min="0.01" max="9999999.99" step="0.01" required placeholder="0.00"></div></label><label>Category<select name="category"><option>Electronics</option><option>Clothing</option><option>Home</option><option>Groceries</option><option>Food</option><option>Health</option><option selected>Other</option></select></label></div><details id="receipt-form-options"><summary>Additional details</summary><div class="form-grid"><label>Payment method<input name="payment" maxlength="60" placeholder="e.g. Cash or Visa ending in 1234"></label><label>Return deadline <small>(optional)</small><input name="returnBy" type="date"></label><div class="full purchase-notes-field">
+  <label for="purchase-notes">Notes <small>(optional)</small></label>
+  <div class="purchase-note-tools" role="group" aria-label="Format purchase notes">
+    <button type="button" class="button secondary" data-note-format="bold">Bold</button>
+    <button type="button" class="button secondary" data-note-format="italic">Italic</button>
+    <button type="button" class="button secondary" data-note-format="list">Bullet list</button>
+  </div>
+  <textarea id="purchase-notes" name="notes" rows="3" maxlength="1000" placeholder="Anything else to remember"></textarea>
+</div></div><fieldset class="policy-editor"><legend>Link policy documents</legend><p id="policy-editor-hint"></p><div id="policy-choices"></div></fieldset></details><fieldset class="policy-editor purchase-options">
+  <legend>Budgets</legend>
+  <label for="purchase-budget-mode">Include this purchase</label>
+  <select id="purchase-budget-mode" name="budgetMode">
+    <option value="all">In all budgets</option>
+    <option value="selected">In all except selected budgets</option>
+    <option value="none">Exclude from all budgets</option>
+  </select>
+  <div id="purchase-budget-choices" hidden></div>
+</fieldset>
+<fieldset class="policy-editor purchase-options">
+  <legend>Warranty &amp; protection</legend>
+  <div class="form-grid">
+    <label>Warranty expiration <small>(optional)</small><input name="warrantyEnd" type="date"></label>
+  </div>
+  <div class="receipt-library-actions" id="purchase-linked-coverage" hidden></div>
+  <button id="purchase-link-warranty" class="button secondary" type="button" hidden>Link warranty or protection plan</button>
+</fieldset><p id="form-error" class="form-error" role="alert" hidden></p></div></div><div class="dialog-actions"><button id="delete-reviewed-upload" type="button" class="button danger" hidden>Delete upload</button><button type="button" class="button secondary" data-close-form>Cancel</button><button type="submit" class="button primary" id="save-button" aria-keyshortcuts="Control+S Meta+S Control+Enter Meta+Enter" title="Save (Ctrl+S or Ctrl+Enter)">Save Receipt</button></div></form></dialog><dialog id="detail-dialog" aria-labelledby="detail-title"><div id="detail-content"></div></dialog>
 <dialog id="receipt-library" aria-labelledby="receipt-library-title">
   <div class="dialog-heading">
     <div><h2 id="receipt-library-title">Receipt Library</h2><p>Choose a source to start a purchase.</p></div>
@@ -108,12 +377,12 @@
   </div>
   <div class="form-body receipt-library-body">
     <div class="receipt-sources">
-      <button id="choose-photo" type="button"><strong>Upload photo</strong><small>JPG, PNG or WebP</small></button>
+      <button id="choose-photo" type="button"><strong>Upload file</strong><small>PDF, image or .eml</small></button>
       <button id="choose-email" type="button"><strong>Import email</strong><small>.eml file</small></button>
       <button id="start-receipt-camera" type="button"><strong>Scan with camera</strong><small>Capture and review a receipt</small></button>
     </div>
-    <input type="file" id="receipt-image-upload" accept="image/jpeg,image/png,image/webp" hidden>
-    <input type="file" id="receipt-email-upload" accept=".eml,message/rfc822" hidden>
+    <input type="file" id="receipt-image-upload" multiple hidden>
+    <input type="file" id="receipt-email-upload" accept=".eml,message/rfc822" multiple hidden>
     <button type="button" id="enter-receipt-without-photo" class="link-button">Enter manually</button>
     <section id="receipt-camera-live" class="receipt-camera-panel" aria-label="Camera capture" hidden>
       <div class="receipt-camera-frame">
@@ -147,14 +416,18 @@
       </div>
     </section>
     <p id="receipt-library-status" role="status" aria-live="polite"></p>
-    <button id="reupload-receipt" class="button primary" type="button" hidden>Upload Another Photo</button>
+    <button id="reupload-receipt" class="button primary" type="button" hidden>Upload Another File</button>
+    <section id="receipt-batch" aria-labelledby="receipt-batch-title" hidden>
+      <h3 id="receipt-batch-title">Uploaded files</h3>
+      <ul id="receipt-batch-results"></ul>
+    </section>
     <div id="receipt-library-list" class="receipt-library-list"></div>
     <div id="receipt-unlinked" hidden>
       <div class="receipt-pending-heading">
         <button id="receipt-pending-toggle" type="button" aria-expanded="false" aria-controls="receipt-unlinked-list">Pending Receipts</button>
         <button id="receipt-pending-info" class="overview-help-button" type="button" title="More info" aria-label="More info about Pending Receipts" aria-expanded="false" aria-controls="receipt-pending-help">i</button>
       </div>
-      <p id="receipt-pending-help" class="muted-text" hidden>These files were saved without a matching purchase in Purchase History. This can happen if you leave the form before saving or delete a purchase in an older version of PurchasePilot. Open a receipt to finish adding the purchase, or select Delete Upload to remove the file.</p>
+      <p id="receipt-pending-help" class="muted-text" hidden>These uploads are waiting for a purchase or protection plan. Choose Review to finish adding one, or Delete to remove the file.</p>
       <div id="receipt-unlinked-list" class="receipt-library-list" hidden></div>
     </div>
     <img id="receipt-image-preview" class="receipt-photo" alt="Saved receipt photo" hidden>
@@ -166,16 +439,54 @@
     </div>
   </div>
 </dialog>
+<dialog id="receipt-delete-dialog" aria-labelledby="receipt-delete-title" aria-describedby="receipt-delete-message">
+  <form method="dialog">
+    <div class="dialog-heading"><h2 id="receipt-delete-title">Delete receipt?</h2></div>
+    <div class="detail-body">
+      <p class="detail-store" id="receipt-delete-message"></p>
+    </div>
+    <div class="dialog-actions">
+      <button type="submit" value="cancel" class="button secondary" autofocus>Keep receipt</button>
+      <button type="submit" value="delete" class="button danger confirm-delete">Delete receipt</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="budget-delete-dialog" aria-labelledby="budget-delete-title" aria-describedby="budget-delete-message">
+  <div class="dialog-heading"><h2 id="budget-delete-title">Delete budget?</h2></div>
   <div class="detail-body">
-    <h2 id="budget-delete-title">Delete budget?</h2>
     <p class="detail-store" id="budget-delete-message"></p>
     <p id="budget-delete-error" class="form-error" role="alert" hidden></p>
   </div>
-  <div class="detail-actions">
+  <div class="dialog-actions">
     <button type="button" class="button secondary" id="budget-keep" autofocus>Keep Budget</button>
-    <button type="button" class="button danger" id="budget-delete-confirm">Delete Budget</button>
+    <button type="button" class="button danger confirm-delete" id="budget-delete-confirm">Delete Budget</button>
   </div>
+</dialog>
+<dialog id="custom-category-dialog" aria-labelledby="custom-category-title">
+  <form id="custom-category-form">
+    <div class="dialog-heading"><h2 id="custom-category-title">Add custom category</h2></div>
+    <div class="form-body">
+      <div class="form-grid"><label class="full">Category name<input name="categoryName" required maxlength="40" autofocus></label></div>
+      <p id="custom-category-error" class="form-error" role="alert" hidden></p>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="button secondary" id="custom-category-cancel">Cancel</button>
+      <button class="button primary" type="submit">Add category</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="budget-category-dialog" aria-labelledby="budget-category-title">
+  <form id="budget-category-form">
+    <div class="dialog-heading"><div><h2 id="budget-category-title">Edit category limit</h2><p id="budget-category-period"></p></div></div>
+    <div class="form-body">
+      <div class="form-grid"><label class="full">Limit ($)<input name="amount" type="number" min="0" max="9999999.99" step="0.01" required autofocus></label></div>
+      <p id="budget-category-error" class="form-error" role="alert" hidden></p>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="button secondary" id="budget-category-cancel">Cancel</button>
+      <button class="button primary" type="submit">Save limit</button>
+    </div>
+  </form>
 </dialog>
 <dialog id="budget-dialog" aria-labelledby="budget-dialog-title">
   <form id="budget-form">
@@ -190,6 +501,7 @@
       </div>
       <div id="budget-options" hidden>
         <div class="form-grid" id="budget-categories"></div>
+        <button class="button secondary" type="button" id="budget-category-add-inline">Add custom category</button>
         <div class="budget-calculated-limit"><label for="budget-derived-total">Overall limit</label><output id="budget-derived-total">$0.00</output></div>
       </div>
       <p id="budget-error" class="form-error" role="alert" hidden></p>
@@ -226,25 +538,44 @@
 <dialog id="coverage-dialog" aria-labelledby="coverage-dialog-title">
   <div class="dialog-heading">
     <h2 id="coverage-dialog-title">Import Coverage</h2>
-    <button id="close-coverage" type="button" class="close-button" aria-label="Close">×</button>
+    <div class="dialog-navigation">
+      <button id="back-coverage" type="button" class="button secondary" hidden>Back</button>
+      <button id="close-coverage" type="button" class="close-button" aria-label="Close coverage">×</button>
+    </div>
   </div>
   <form id="coverage-form">
     <div class="form-body">
-      <label id="coverage-source">Confirmation email or PDF
-        <input id="coverage-upload" type="file" accept=".eml,.pdf,message/rfc822,application/pdf">
-      </label>
+      <div id="coverage-sources">
+        <p id="coverage-target" hidden></p>
+        <label id="coverage-source">Upload a confirmation email or PDF
+          <input id="coverage-upload" type="file" accept=".eml,.pdf,message/rfc822,application/pdf">
+        </label>
+        <label id="coverage-saved-source" hidden>Use a saved protection plan
+          <select id="coverage-saved-plan"></select>
+        </label>
+        <div id="coverage-receipt-source" hidden>
+          <button id="coverage-find-receipts" type="button" class="button secondary">Choose from Receipt Library</button>
+          <button id="coverage-check-current" type="button" class="button secondary" hidden>Check this purchase’s receipt</button>
+          <label id="coverage-receipt-picker" hidden>Saved confirmation email or PDF
+            <select id="coverage-saved-receipt"></select>
+          </label>
+        </div>
+      </div>
       <p id="coverage-feedback" role="status"></p>
       <fieldset id="coverage-fields" hidden disabled>
         <div class="form-grid">
           <label>Plan name <input name="plan" maxlength="160" required></label>
           <label>Provider <input name="provider" maxlength="160"></label>
           <label>Covered product <input name="product" maxlength="160"></label>
+          <label>Stated term <input name="term" maxlength="40" placeholder="e.g. 4 years"></label>
           <label>Plan or policy number <input name="planNumber" maxlength="100"></label>
           <label>Order number <input name="orderNumber" maxlength="100"></label>
+          <label>Plan purchase date <input name="purchased" type="date"></label>
           <label>Coverage start <input name="starts" type="date"></label>
-          <label>Coverage expiration <input name="ends" type="date"></label>
+          <label>Coverage expiration <input name="ends" type="date" aria-describedby="coverage-expiration-hint"></label>
           <label class="full">Protected purchase <select name="purchaseId"></select></label>
         </div>
+        <p id="coverage-expiration-hint" role="status"></p>
         <p id="coverage-match"></p>
         <details id="coverage-excerpts" hidden><summary>Confirmation text</summary><pre id="coverage-text"></pre></details>
         <a id="coverage-download" class="button secondary" download hidden>Download confirmation</a>
@@ -255,6 +586,37 @@
       <button id="save-coverage" class="button primary" type="submit" disabled>Save coverage</button>
     </div>
   </form>
+</dialog>
+<dialog id="card-add-dialog" aria-labelledby="card-add-title">
+  <form id="card-add-form" autocomplete="off">
+    <div class="dialog-heading"><h2 id="card-add-title">Add credit card</h2></div>
+    <div class="form-body">
+      <div class="form-grid">
+        <label>Issuer<select name="issuer" required autofocus><option value="">Choose an issuer</option></select></label>
+        <label id="card-issuer-name-label" hidden>Issuer name<input name="issuerName" maxlength="80" disabled></label>
+        <label id="card-product-label">Card product<select name="product" required disabled></select></label>
+        <label id="card-product-name-label" class="full" hidden>Exact product name<input name="name" maxlength="80" disabled></label>
+        <label>Last four digits <small>(optional)</small><input name="last4" inputmode="numeric" pattern="[0-9]{4}" autocomplete="off" spellcheck="false" placeholder="1234"></label>
+      </div>
+      <p class="card-form-hint">Use the product name shown in your issuer’s app or statement. Enter only the last four digits if you want to identify the card.</p>
+      <p id="card-add-error" class="form-error" role="alert" hidden></p>
+    </div>
+    <div class="dialog-actions">
+      <button id="card-add-cancel" class="button secondary" type="button">Cancel</button>
+      <button id="card-save" class="button primary" type="submit">Save card</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="card-remove-dialog" aria-labelledby="card-remove-title" aria-describedby="card-remove-description">
+  <div class="dialog-heading"><h2 id="card-remove-title">Remove saved card?</h2></div>
+  <div class="form-body">
+    <p id="card-remove-description"></p>
+    <p id="card-remove-error" class="form-error" role="alert" hidden></p>
+  </div>
+  <div class="dialog-actions">
+    <button id="card-remove-cancel" class="button secondary" type="button" autofocus>Keep card</button>
+    <button id="card-remove-confirm" class="button danger confirm-delete" type="button">Remove card</button>
+  </div>
 </dialog>
 <dialog id="policy-dialog" aria-labelledby="policy-dialog-title">
   <div class="dialog-heading">

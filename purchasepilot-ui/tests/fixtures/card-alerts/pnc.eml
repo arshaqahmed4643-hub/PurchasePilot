@@ -1,0 +1,8 @@
+From: PNC Bank Alerts <alerts@pnc.example>
+To: Sample Customer <customer@example.test>
+Subject: Online purchase alert
+Date: Thu, 06 Nov 2025 10:20:00 -0500
+Content-Type: text/plain; charset=UTF-8
+
+A purchase was authorized at MICRO CENTER for $89.99
+on Wednesday, November 5, 2025 using your card.

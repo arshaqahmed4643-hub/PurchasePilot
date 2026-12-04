@@ -101,10 +101,19 @@ export function cropReceipt(source) {
   preview.drawImage(source, 0, 0, sample.width, sample.height);
   const corners = findReceiptCorners(preview.getImageData(0, 0, sample.width, sample.height));
   if (!corners) return;
-  const [a, b, c, d] = corners.map(({ x, y }) => ({
+  return straightenReceipt(source, corners.map(({ x, y }) => ({
     x: (x + 0.5) * source.width / sample.width,
     y: (y + 0.5) * source.height / sample.height,
-  }));
+  })));
+}
+
+export function straightenReceipt(source, corners) {
+  const [a, b, c, d] = corners;
+  if (corners.some((point, i) => {
+    const next = corners[(i + 1) % 4];
+    const after = corners[(i + 2) % 4];
+    return (next.x - point.x) * (after.y - next.y) <= (next.y - point.y) * (after.x - next.x);
+  })) return;
   const length = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
   const result = document.createElement('canvas');
   result.width = Math.min(2000, Math.round(Math.max(length(a, b), length(d, c))));
@@ -127,8 +136,8 @@ export function cropReceipt(source) {
     for (let col = 0; col < result.width; col++) {
       const u = (col + 0.5) / result.width;
       const divisor = 1 + g * u + h * v;
-      const x = Math.floor((a.x + horizontal.x * u + vertical.x * v) / divisor);
-      const y = Math.floor((a.y + horizontal.y * u + vertical.y * v) / divisor);
+      const x = Math.max(0, Math.min(source.width - 1, Math.floor((a.x + horizontal.x * u + vertical.x * v) / divisor)));
+      const y = Math.max(0, Math.min(source.height - 1, Math.floor((a.y + horizontal.y * u + vertical.y * v) / divisor)));
       const from = (y * source.width + x) * 4;
       const to = (row * result.width + col) * 4;
       output.data[to] = input[from];

@@ -1,8 +1,10 @@
-import { app, BrowserWindow, crashReporter, dialog, ipcMain, safeStorage, session } from 'electron';
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, safeStorage, session, shell } from 'electron';
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { startServer } from './server.mjs';
+import { gmailInstallUrl } from './gmail-config.mjs';
+import { CARD_BENEFITS_LINKS } from './dist/card-benefits-data.js';
 
 let server;
 let mainWindow;
@@ -62,7 +64,13 @@ async function openWindow() {
           .then(result => result.result).catch(() => safeStorage.decryptString(value)),
       }
       : undefined;
-    server = await startServer({ port: 0, dataDir, deviceStorage });
+    server = await startServer({
+      port: 0, dataDir, deviceStorage, openEmailFolder: path => shell.openPath(path),
+      gmailDemo: {
+        downloads: app.getPath('downloads'),
+        extension: join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'gmail-demo-extension'),
+      },
+    });
   }
   if (splash.isDestroyed() || quitting) return;
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -72,11 +80,12 @@ async function openWindow() {
     catch { return false; }
   };
 
+  const allowedMediaType = type => type === 'video' || type === 'audio';
   uiSession.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) =>
-    permission === 'media' && details.mediaType === 'video' && fromApp(requestingOrigin));
+    permission === 'media' && allowedMediaType(details.mediaType) && fromApp(requestingOrigin));
   uiSession.setPermissionRequestHandler((_contents, permission, reply, details) =>
     reply(permission === 'media' && details.isMainFrame &&
-      fromApp(details.requestingUrl) && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video'));
+      fromApp(details.requestingUrl) && details.mediaTypes?.length === 1 && allowedMediaType(details.mediaTypes[0])));
 
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -90,7 +99,12 @@ async function openWindow() {
     icon,
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, plugins: true },
   });
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (CARD_BENEFITS_LINKS.has(url) || (url === gmailInstallUrl && url.startsWith('https://workspace.google.com/marketplace/'))) {
+      void shell.openExternal(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
   const window = mainWindow;
   window.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
     recordEvent('renderer-exit', { reason, exitCode });

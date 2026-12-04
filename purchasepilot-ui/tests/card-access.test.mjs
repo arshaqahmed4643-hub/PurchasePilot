@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { startServer } from '../server.mjs';
+
+function codeFor(key, now) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bits = [...key].map(character => alphabet.indexOf(character).toString(2).padStart(5, '0')).join('');
+  const secret = Buffer.from(bits.match(/.{8}/g).map(byte => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(now / 30000)));
+  const hash = createHmac('sha1', secret).update(counter).digest();
+  return String((hash.readUInt32BE(hash.at(-1) & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+
+test('requires a separate authenticator check to view saved cards for exactly one hour', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'purchasepilot-card-access-'));
+  const server = await startServer({ port: 0, dataDir: directory });
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    rmSync(directory, { recursive: true });
+  });
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const username = 'card-test';
+  const password = 'Temporary-test-password42!';
+  let now = 1800000001000;
+  t.mock.method(Date, 'now', () => now);
+  let cookie;
+  async function request(path, data, method = data ? 'POST' : 'GET') {
+    const headers = { 'X-PurchasePilot-Account': username };
+    if (cookie) headers.Cookie = cookie;
+    if (data) headers['Content-Type'] = 'application/json';
+    const response = await fetch(origin + path, { method, headers, body: data && JSON.stringify(data) });
+    const updated = response.headers.get('set-cookie');
+    if (updated) cookie = updated.split(';')[0];
+    const result = response.status === 204 ? undefined : await response.json();
+    return { status: response.status, result, expires: Number(response.headers.get('x-card-access-expires')) };
+  }
+  const cards = '/api/cards';
+  const stepUp = '/api/account/sensitive-access';
+  const statusPath = stepUp + '?scope=cards';
+  assert.equal((await request(cards)).status, 401);
+  assert.equal((await request('/api/account/register', {
+    username, password, passwordConfirmation: password, firstName: 'Test', lastName: 'User', email: 'card-test@example.test',
+  })).status, 200);
+  const profile = { issuer: 'discover', product: 'it-cash-back', last4: '0042' };
+  assert.equal((await request(cards, profile)).status, 204);
+  assert.equal((await request(cards, profile)).status, 204);
+  assert.deepEqual((await request(statusPath)).result, { allowed: false, needsPassword: false, setupRequired: true });
+  assert.equal((await request(stepUp, { scope: 'cards', code: '123456' })).status, 403);
+  assert.equal((await request(cards)).status, 403);
+
+  const { result: { key } } = await request('/api/account/mfa/setup', { password });
+  assert.equal((await request('/api/account/mfa/enable', { password, code: codeFor(key, now) })).status, 200);
+  assert.equal((await request(cards)).status, 403);
+  now += 30000;
+  assert.equal((await request(stepUp, { scope: 'library', code: codeFor(key, now) })).status, 200);
+  assert.equal((await request(stepUp, { scope: 'cards', code: codeFor(key, now) })).status, 403);
+  assert.equal((await request(cards)).status, 403);
+  now += 30000;
+  assert.equal((await request(stepUp, { scope: 'cards', code: codeFor(key, now) })).status, 200);
+  const opened = await request(cards);
+  const deadline = now + 60 * 60 * 1000;
+  assert.equal(opened.expires, deadline);
+  assert.equal(opened.result[0].last4, '0042');
+  assert.equal(opened.result.length, 1);
+  const removePath = cards + '/' + opened.result[0].id;
+  const firstCookie = cookie;
+
+  // Signing in again creates a separate, still-locked session.
+  cookie = undefined;
+  const login = await request('/api/account/login', { username, password });
+  now += 30000;
+  assert.equal((await request('/api/account/mfa/verify', { challenge: login.result.challenge, code: codeFor(key, now) })).status, 200);
+  assert.equal((await request(cards)).status, 403);
+  assert.equal((await request(removePath, undefined, 'DELETE')).status, 403);
+  cookie = firstCookie;
+  assert.equal((await request('/api/account/library-activity', { action: 'open' })).status, 200);
+  now = deadline - 1;
+  assert.equal((await request(cards)).expires, deadline);
+  now = deadline;
+  assert.equal((await request(cards)).status, 403);
+  assert.equal((await request(removePath, undefined, 'DELETE')).status, 403);
+  assert.equal((await request(stepUp, { scope: 'cards', code: codeFor(key, now) })).status, 200);
+  assert.equal((await request(removePath, undefined, 'DELETE')).status, 204);
+  assert.deepEqual((await request(cards)).result, []);
+});

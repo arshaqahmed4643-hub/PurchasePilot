@@ -1,0 +1,12 @@
+From: TD Bank Alerts <alerts@tdbank.example>
+To: Sample Customer <customer@example.test>
+Subject: Internet purchase alert
+Date: Wed, 05 Nov 2025 19:00:00 -0500
+Content-Type: text/plain; charset=UTF-8
+
+Your credit card ending in 1234 was used for an online purchase.
+
+Merchant | Northline Supply
+Purchase Amount (USD) | 76.35
+Purchase Date | 2025-11-05
+Spending Category | Clothing & Apparel
