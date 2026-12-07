@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { backupStorage } from './backup.mjs';
 
 export function openStorage(directory) {
   mkdirSync(directory, { recursive: true });
@@ -160,6 +161,7 @@ export function openStorage(directory) {
 
   const etag = revision => `"${revision}"`;
   return {
+    ...backupStorage(db),
     listCards() {
       return allCards.all();
     },

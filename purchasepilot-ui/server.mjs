@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { handleApi, json } from './api.mjs';
+import { ApiError, bodyBytes, handleApi, json } from './api.mjs';
+import { BackupError, backupLimit } from './backup.mjs';
 import { openAccounts } from './accounts.mjs';
 import { createPhoneScanner } from './phone-scanner.mjs';
 import { setupGmailConnection } from './gmail-connection.mjs';
@@ -71,6 +72,46 @@ export async function startServer({ port = Number(process.env.PORT || 4173), dat
         const expected = req.headers['x-purchasepilot-account'];
         if (!account || (expected && expected !== account.username)) {
           json(res, 401, { error: 'Sign in to continue.' });
+          return;
+        }
+        if (pathname === '/api/backup' || pathname === '/api/backup/preview') {
+          const verified = () => accounts.current(req)?.id === account.id && accounts.sensitiveAccess(req, account);
+          if (expected !== account.username || !verified()) {
+            json(res, 403, { error: 'Verify your identity to manage backups.' });
+            return;
+          }
+          const storage = accounts.storageFor(account);
+          try {
+            if (pathname === '/api/backup' && req.method === 'GET') {
+              const backup = storage.createBackup();
+              res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Content-Disposition': 'attachment; filename="PurchasePilot-backup.json"',
+              }).end(backup);
+              return;
+            }
+            if (req.method !== 'POST') {
+              json(res, 405, { error: 'Method not allowed.' }, { Allow: pathname.endsWith('/preview') ? 'POST' : 'GET, POST' });
+              return;
+            }
+            const bytes = await bodyBytes(req, backupLimit);
+            if (!req.complete || res.destroyed) return;
+            if (!verified()) throw new ApiError(403, 'Verify your identity to manage backups.');
+            if (pathname.endsWith('/preview')) {
+              json(res, 200, storage.previewBackup(bytes));
+              return;
+            }
+            storage.restoreBackup(bytes, req.headers['x-backup-review'], req.headers['x-backup-replace'] === 'yes');
+            json(res, 200, { restored: true });
+          } catch (error) {
+            if (res.destroyed) return;
+            if (error instanceof BackupError || error instanceof ApiError) {
+              json(res, error.status, { error: error.message });
+            } else {
+              console.error(error);
+              json(res, 500, { error: 'PurchasePilot could not finish the backup operation.' });
+            }
+          }
           return;
         }
         if (await handlePhoneScanner(req, res, account, pathname)) return;

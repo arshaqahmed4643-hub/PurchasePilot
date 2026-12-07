@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { imageSignatures } from './receipt-formats.mjs';
 import { BUDGET_PERIODS, CATEGORIES, categoryLimitTotal, DEFAULT_SETTINGS, explicitBudgetLimit, isRecord, isSettingsPatch, money, needsPurchaseName, PAYMENT_DETAILS_ERROR, POLICY_DOCUMENT_LIMIT, receiptReview, SCOUT_ATTACHMENT_LIMIT, today, validCategoryName, validDate, validPaymentLabel } from './dist/model.js';
 import { parseEmail, pdfText, readEmail } from './email.mjs';
 import { refundEvent } from './refunds.mjs';
@@ -13,23 +14,6 @@ const imageLimit = 12 * 1024 * 1024;
 const recordLimit = 8 * 1024 * 1024;
 const accountCategories = storage => [...CATEGORIES, ...(storage.listCustomCategories?.() || [])];
 const validBudgetLimit = (amount, minimum) => Number.isSafeInteger(amount) && amount >= minimum && amount <= 999999999;
-const imageSignatures = {
-  'image/jpeg': bytes => bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
-  'image/png': bytes => bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')),
-  'image/webp': bytes => bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP',
-  'image/gif': bytes => ['GIF87a', 'GIF89a'].includes(bytes.toString('ascii', 0, 6)),
-  'image/bmp': bytes => bytes.length >= 26 && bytes.toString('ascii', 0, 2) === 'BM',
-  'image/avif': bytes => {
-    if (bytes.length < 16 || bytes.toString('ascii', 4, 8) !== 'ftyp') return false;
-    const end = Math.min(bytes.readUInt32BE(0), bytes.length, 128);
-    if (end < 16) return false;
-    for (let offset = 8; offset + 4 <= end; offset += 4) {
-      if (offset !== 12 && ['avif', 'avis'].includes(bytes.toString('ascii', offset, offset + 4))) return true;
-    }
-    return false;
-  },
-};
-
 async function pdfReceiptFields(bytes) {
   const text = await pdfText(bytes).catch(() => '');
   if (!text.trim()) return {};

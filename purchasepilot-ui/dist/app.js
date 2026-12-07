@@ -6,6 +6,7 @@ import { setupCoverage } from './coverage.js';
 import { downloadSensitive, fetchAccountData, loadAccount, requireSensitiveAccess } from './account-session.js';
 import { setupAccountMfa } from './account-mfa.js';
 import { setupBudgets } from './budgets.js';
+import { setupBackup } from './backup.js';
 import { setupAssistant } from './assistant.js';
 import { setupRefunds } from './refunds.js';
 import { prefersReducedMotion, setupSettings } from './settings.js';
@@ -1292,6 +1293,7 @@ $('history-picker').addEventListener('submit', async event => {
 $('history-editor').addEventListener('cancel', event => { if (saving) event.preventDefault(); });
 $('cancel-history-edit').addEventListener('click', () => $('history-editor').close());
 $('export-data').addEventListener('click', exportData);
+setupBackup();
 $('email-download').addEventListener('click', event => {
   if (!receiptUploadUrl) void downloadSensitive(event, 'library');
 });
