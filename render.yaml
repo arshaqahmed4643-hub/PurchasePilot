@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: purchasepilot-scout
+    runtime: node
+    plan: free
+    rootDir: purchasepilot-ui
+    buildCommand: npm ci --omit=dev
+    startCommand: npm run start:scout
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.14.0
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: PURCHASEPILOT_SCOUT_DAILY_LIMIT
+        value: "100"

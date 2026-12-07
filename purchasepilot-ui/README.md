@@ -11,7 +11,7 @@ npm run desktop
 
 To run in a browser during development, use `npm start` and open <http://127.0.0.1:4173/>. The development server uses a separate local database from the installed desktop app.
 
-## Enable Ask Scout
+## Use your own key for Ask Scout
 
 1. Open [OpenAI API Keys](https://platform.openai.com/api-keys) and select **Create new secret key**.
 2. In Windows, search for **Edit environment variables for your account**. Add a
@@ -29,6 +29,29 @@ its attachments with OpenAI and bills API usage to the project associated with t
 key. Ask Scout to import a specific attachment to save it as a receipt. Purchase
 lookups and receipt imports run on the device. The assistant prepares purchase and
 budget forms for review and uses the existing verification prompts.
+
+## Host Ask Scout for Windows downloads
+
+Run a single Node.js 24+ web service from this directory. Build with
+`npm ci --omit=dev` and start it with `npm run start:scout`. Use
+`/health` as the health-check path. Put a dedicated project key in the host's
+secret named `OPENAI_API_KEY` and serve the gateway over HTTPS.
+
+Set `PURCHASEPILOT_SCOUT_DAILY_LIMIT` on the host to control the number of
+requests accepted each UTC day (100 by default). This counter is per process
+and resets on restart. Configure an OpenAI hard spend limit for the gateway
+key or project before sharing the installer. The gateway runs three requests
+at a time and serves only Scout chat and dictation.
+
+For local testing, set `PURCHASEPILOT_SCOUT_URL` in the desktop app's
+environment to point to the gateway, then start PurchasePilot without an
+`OPENAI_API_KEY` in that environment. For a release, set `scoutServiceUrl`
+in `package.json` to the deployed HTTPS origin before packaging. The Windows
+installer includes that URL. Users can start Scout immediately after signing in
+to PurchasePilot, and an optional local key takes precedence.
+
+The hosted service forwards only Scout requests, including manually attached
+files or dictated audio. Purchases and account records stay on the device.
 
 ## Build for Windows
 

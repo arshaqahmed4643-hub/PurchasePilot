@@ -6,6 +6,7 @@ import { summarizeRefund } from './dist/refund-model.js';
 import { receiptFields } from './dist/receipt-ocr.js';
 import { detectedCoverage, handleCoverage } from './coverage.mjs';
 import { interpretAssistantPrompt, transcribeAssistantAudio } from './assistant.mjs';
+import { forwardScoutRequest, scoutServiceUrl } from './scout-proxy.mjs';
 import { cardIssuer, cardProduct } from './dist/card-benefits-data.js';
 
 const imageLimit = 12 * 1024 * 1024;
@@ -297,7 +298,7 @@ function cardProfile(input) {
   return { issuer: input.issuer, issuerName, product: match ? match[0] : null, name: match ? match[1].name : name, last4 };
 }
 
-export async function handleApi(req, res, storage, path, privacy) {
+export async function handleApi(req, res, storage, path, privacy, { allowScoutProxy = true } = {}) {
   try {
     if (path === '/api/refunds') {
       if (req.method === 'GET') json(res, 200, storage.listRefunds().map(summarizeRefund));
@@ -378,6 +379,12 @@ export async function handleApi(req, res, storage, path, privacy) {
       const controller = new AbortController();
       res.once('close', () => controller.abort());
       const audio = await bodyBytes(req, 2 * 1024 * 1024);
+      const serviceUrl = allowScoutProxy && scoutServiceUrl();
+      if (serviceUrl) {
+        const { status, result } = await forwardScoutRequest(serviceUrl, path, 'audio/webm', audio, controller.signal);
+        if (!res.destroyed) json(res, status, result);
+        return;
+      }
       const { status = 200, ...result } = await transcribeAssistantAudio(audio, controller.signal);
       if (!res.destroyed) json(res, status, result);
       return;
@@ -388,6 +395,12 @@ export async function handleApi(req, res, storage, path, privacy) {
       const bytes = await bodyBytes(req, 128 * 1024 + (multipart ? SCOUT_ATTACHMENT_LIMIT : 0));
       const controller = new AbortController();
       res.once('close', () => controller.abort());
+      const serviceUrl = allowScoutProxy && scoutServiceUrl();
+      if (serviceUrl) {
+        const { status, result } = await forwardScoutRequest(serviceUrl, path, contentType, bytes, controller.signal);
+        if (!res.destroyed) json(res, status, result);
+        return;
+      }
       let input;
       let files = [];
       try {
@@ -400,7 +413,8 @@ export async function handleApi(req, res, storage, path, privacy) {
       } catch {
         throw new ApiError(400, 'Invalid assistant request.');
       }
-      const result = await interpretAssistantPrompt(input?.messages, controller.signal, files, input?.recentFiles);
+      const clientDate = allowScoutProxy ? undefined : req.headers['x-purchasepilot-date'];
+      const result = await interpretAssistantPrompt(input?.messages, controller.signal, files, input?.recentFiles, clientDate);
       if (!res.destroyed) {
         if (result.error) json(res, result.status, { error: result.error });
         else json(res, 200, result);
