@@ -27,8 +27,7 @@ export function setupCardBenefits(make) {
   let busy = false;
   let visible = false;
   let action = 'unlock';
-  let expiresAt = 0;
-  let relockTimer;
+  let unlocked = false;
 
   issuer.append(...Object.entries(CARD_ISSUERS).map(([id, entry]) => new Option(entry.name, id)), new Option('Other issuer', 'other'));
 
@@ -125,8 +124,7 @@ export function setupCardBenefits(make) {
       choice.append(make('span', '', card.last4 ? card.issuerName + ' · •••• ' + card.last4 : card.issuerName),
         make('strong', '', card.name));
       choice.addEventListener('click', () => {
-        if (expiresAt > Date.now()) selectCard(card.id);
-        else lockView('unlock', 'Your one-hour viewing window expired.');
+        if (unlocked) selectCard(card.id);
       });
       list.append(choice);
     }
@@ -140,8 +138,7 @@ export function setupCardBenefits(make) {
     const focusView = visible && (content.contains(document.activeElement) || remover.open);
     if (remover.open) remover.close();
     get('card-remove-description').textContent = '';
-    clearTimeout(relockTimer);
-    expiresAt = 0;
+    unlocked = false;
     cards = [];
     selectedId = undefined;
     list.replaceChildren();
@@ -154,10 +151,6 @@ export function setupCardBenefits(make) {
     if (focusView) view.focus();
   }
 
-  function checkExpiry() {
-    if (expiresAt && expiresAt <= Date.now()) lockView('unlock', 'Your one-hour viewing window expired.');
-  }
-
   async function refresh({ notice = '', preferredId } = {}) {
     if (!visible || loading || busy) return;
     loading = true;
@@ -166,22 +159,15 @@ export function setupCardBenefits(make) {
       if (response.status === 403) {
         const { setupRequired } = await response.json();
         lockView(setupRequired ? 'setup' : 'unlock', setupRequired
-          ? 'Set up an authenticator to view saved cards.' : 'Verify with your authenticator to view saved cards for one hour.', notice);
+          ? 'Set up an authenticator to view saved cards.' : 'Verify with your authenticator to view saved cards.', notice);
         return;
       }
       if (!response.ok) throw new Error();
       const saved = await response.json();
       if (!visible) return;
-      const expiry = Number(response.headers.get('X-Card-Access-Expires'));
-      if (!Number.isFinite(expiry) || expiry <= Date.now()) {
-        lockView('unlock', 'Your viewing window expired. Verify again to view saved cards.', notice);
-        return;
-      }
       cards = saved;
       selectedId = preferredId ?? selectedId;
-      expiresAt = expiry;
-      clearTimeout(relockTimer);
-      relockTimer = setTimeout(checkExpiry, expiry - Date.now() + 1);
+      unlocked = true;
       render();
       if (notice) status.textContent = notice;
     } catch {
@@ -234,8 +220,6 @@ export function setupCardBenefits(make) {
     }
   });
   get('mfa-dialog').addEventListener('close', () => { if (visible) void refresh(); });
-  window.addEventListener('focus', checkExpiry);
-  document.addEventListener('visibilitychange', checkExpiry);
   add.disabled = false;
   cancelAdd.addEventListener('click', () => editor.close());
   cancelRemove.addEventListener('click', () => remover.close());
@@ -281,7 +265,6 @@ export function setupCardBenefits(make) {
   });
 
   confirmRemove.addEventListener('click', async () => {
-    checkExpiry();
     if (busy || loading || !selectedId) return;
     const id = selectedId;
     removeError.hidden = true;
@@ -293,7 +276,7 @@ export function setupCardBenefits(make) {
         return;
       }
       if (!response.ok && response.status !== 404) throw new Error();
-      if (expiresAt <= Date.now()) return;
+      if (!unlocked) return;
       cards = cards.filter(card => card.id !== id);
       remover.close();
       render();

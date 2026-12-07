@@ -1,0 +1,659 @@
+<div id="purchasepilot-preview" aria-label="PurchasePilot GUI prototype">
+  <div class="pp-window">
+    <aside class="pp-sidebar" aria-label="PurchasePilot navigation">
+      <div class="pp-brand"><span class="pp-mark" aria-hidden="true"><!-- PurchasePilot logo --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="13" fill="#086963"/>
+  <path d="M5 32C5 25 20 16 32 16S59 25 59 32C59 35 56 38 53 39C49 33 40 31 32 31S15 33 11 39C8 38 5 35 5 32Z" fill="#fffaf0"/>
+  <path d="M12 41C12 39 22 35 32 35S52 39 52 41V42C52 44 51 45 49 44C39 41 25 41 15 44C13 45 12 44 12 42Z" fill="#fffaf0"/>
+  <path d="M19 22H26V26H23Q20 26 19 22ZM38 22H45Q44 26 41 26H38Z" fill="#086963"/>
+  <path d="M0 0H5C8 0 9.5 1.7 9.5 4.2S7.7 8.4 5 8.4H2.8V13H0ZM2.8 2.4V6H4.9C6.1 6 6.8 5.4 6.8 4.2S6.1 2.4 4.9 2.4Z" transform="translate(28 18.8) scale(.86)" fill="#086963"/>
+</svg></span>PurchasePilot</div>
+      <nav class="pp-nav" aria-label="Sections">
+        <button type="button" data-section="dashboard" aria-current="page"><i aria-hidden="true" class="pp-icon pp-home">⌂</i>Dashboard</button>
+        <button type="button" data-section="purchases"><i aria-hidden="true" class="pp-icon pp-receipt"></i>Purchases</button>
+        <button type="button" data-section="returns"><i aria-hidden="true" class="pp-icon pp-refund"></i>Returns &amp; Refunds</button>
+        <button type="button" data-section="warranties"><i aria-hidden="true" class="pp-icon pp-shield"></i>Warranties</button>
+        <button type="button" data-section="policies"><i aria-hidden="true" class="pp-icon pp-card-icon"></i>Cards &amp; Policies</button>
+        <button type="button" data-section="budgets"><i aria-hidden="true" class="pp-icon pp-budget"></i>Budgets</button>
+        <button type="button" data-section="settings"><i aria-hidden="true" class="pp-icon pp-gear">⚙</i>Settings</button>
+      </nav>
+      <span class="pp-demo">Sample data</span>
+    </aside>
+    <section class="pp-workspace" aria-labelledby="pp-page-title">
+      <header class="pp-heading">
+        <div><h1 id="pp-page-title">Dashboard</h1><p id="pp-page-description">Keep receipts, deadlines, and warranties in one place.</p></div>
+      </header>
+      <div class="pp-summary" hidden></div>
+      <div class="pp-dashboard-charts" hidden>
+        <section class="pp-list pp-trend" aria-labelledby="pp-trend-title">
+          <div class="pp-list-heading"><h2 id="pp-trend-title">Spending trend</h2><span class="pp-meta">Last 6 months</span></div>
+          <div class="pp-trend-content"></div>
+        </section>
+        <section class="pp-list pp-budget-chart" aria-labelledby="pp-budget-title">
+          <div class="pp-list-heading"><h2 id="pp-budget-title">Budget</h2></div>
+          <div class="pp-budget-content"></div>
+        </section>
+        <section class="pp-list pp-categories" aria-labelledby="pp-categories-title">
+          <div class="pp-list-heading"><h2 id="pp-categories-title">Spending by category</h2></div>
+          <div class="pp-category-content"></div>
+        </section>
+      </div>
+      <nav class="pp-subnav pp-tracking" aria-label="Returns and refunds views" hidden>
+        <button type="button" class="pp-button" data-tracking="returns">Returns</button>
+        <button type="button" class="pp-button" data-tracking="refunds">Refunds</button>
+      </nav>
+      <div class="pp-settings" hidden></div>
+      <div class="pp-card-benefits pp-list" hidden>
+        <div class="pp-list-heading"><h2>Card benefits</h2></div>
+        <div class="pp-settings-body"><p>Saved cards are locked.</p></div>
+      </div>
+      <div class="pp-list pp-recent" id="pp-record-list">
+        <div class="pp-list-heading"><h2 id="pp-list-title">Recent purchases</h2><span id="pp-count"></span></div>
+        <div id="pp-records"></div>
+      </div>
+      <p class="pp-feedback" role="status"></p>
+      <section id="pp-scout-panel" aria-labelledby="pp-scout-title" hidden>
+        <header class="pp-dialog-head"><div><p>Sample conversation</p><h2 id="pp-scout-title">Ask Scout</h2></div><button class="pp-button pp-close" type="button" data-action="scout-close" aria-label="Minimize Scout">−</button></header>
+        <div class="pp-dialog-body">
+          <p>Ask about your purchases, receipts, and return deadlines.</p>
+          <button class="pp-button" type="button" data-action="scout-question">What can I still return?</button>
+          <p class="pp-scout-answer" role="status" hidden></p>
+        </div>
+      </section>
+      <button class="pp-scout-launch" type="button" data-action="scout-toggle" aria-expanded="false" aria-controls="pp-scout-panel"><span aria-hidden="true"><!-- Scout avatar --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <path fill="#086963" d="M32 0a32 32 0 1 1 0 64 32 32 0 1 1 0-64Z"/>
+  <path fill="#fffaf0" d="M17 28H45V36Q47 37 46 41Q44 48 37 52Q31 55 25 52Q18 48 16 41Q13 40 13 37Q13 34 17 35Z"/>
+  <g fill="#086963">
+    <circle cx="24" cy="37.25" r="1.55"/>
+    <circle cx="37" cy="37.25" r="1.55"/>
+  </g>
+  <path d="M26.5 44Q30.5 47.6 34.5 44" fill="none" stroke="#086963" stroke-width="1.9" stroke-linecap="round"/>
+  <path d="M48 26Q52.5 30 53 36" fill="none" stroke="#9ee2d3" stroke-width="2.5" stroke-linecap="round"/>
+  <g transform="translate(4 -4) scale(.84)">
+    <path d="M5 32C5 25 20 16 32 16S59 25 59 32C59 35 56 38 53 39C49 33 40 31 32 31S15 33 11 39C8 38 5 35 5 32Z" fill="#fffaf0"/>
+    <path d="M12 41C12 39 22 35 32 35S52 39 52 41V42C52 44 51 45 49 44C39 41 25 41 15 44C13 45 12 44 12 42Z" fill="#fffaf0" stroke="#086963" stroke-width="1.6"/>
+    <path d="M19 22H26V26H23Q20 26 19 22ZM38 22H45Q44 26 41 26H38Z" fill="#086963"/>
+    <path d="M0 0H5C8 0 9.5 1.7 9.5 4.2S7.7 8.4 5 8.4H2.8V13H0ZM2.8 2.4V6H4.9C6.1 6 6.8 5.4 6.8 4.2S6.1 2.4 4.9 2.4Z" transform="translate(28 18.8) scale(.86)" fill="#086963"/>
+  </g>
+  <g fill="none" stroke-linecap="round">
+    <path d="M51 40V43Q51 47 45 47H40" stroke="#086963" stroke-width="4"/>
+    <path d="M51 40V43Q51 47 45 47H40" stroke="#9ee2d3" stroke-width="2"/>
+    <rect x="47" y="32.5" width="7.5" height="10" rx="2.5" fill="#9ee2d3" stroke="#086963" stroke-width="1.3"/>
+    <path d="M38.5 47H41" stroke="#086963" stroke-width="4.3"/>
+    <path d="M38.5 47H41" stroke="#9ee2d3" stroke-width="2.55"/>
+  </g>
+</svg></span><span>Ask Scout</span></button>
+    </section>
+  </div>
+  <dialog class="pp-dialog" aria-labelledby="pp-dialog-title"></dialog>
+</div>
+
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap');
+
+  #purchasepilot-preview {
+    position: relative;
+    color-scheme: light;
+    --pp-bg: light-dark(#f9f7ef, #202522);
+    --pp-paper: light-dark(#fff, #1e2836);
+    --pp-logo: #086963;
+    --pp-panel: light-dark(color-mix(in srgb, var(--pp-logo) 7%, #fff), color-mix(in srgb, var(--pp-logo) 19%, #1e2836));
+    --pp-panel-heading: light-dark(color-mix(in srgb, var(--pp-logo) 12%, #fff), color-mix(in srgb, var(--pp-logo) 25%, #1e2836));
+    --pp-panel-summary: light-dark(color-mix(in srgb, var(--pp-logo) 19%, #fff), color-mix(in srgb, var(--pp-logo) 36%, #1e2836));
+    --pp-panel-line: color-mix(in srgb, var(--pp-logo) 19%, var(--pp-line));
+    --pp-panel-ink: light-dark(#084843, #c8eee6);
+    --pp-chart-teal: light-dark(#187d72, #76c6b6);
+    --pp-chart-slate: light-dark(#527faf, #80adde);
+    --pp-chart-amber: light-dark(#cf9638, #e8bc6e);
+    --pp-chart-plum: light-dark(#9873ad, #c3a1d6);
+    --pp-chart-track: light-dark(#d7e6df, #38524d);
+    --pp-text: light-dark(#16263a, #eef4f9);
+    --pp-muted: light-dark(#526378, #a8baca);
+    --pp-line: light-dark(#dce4ec, #354456);
+    --pp-accent: #28588f;
+    --pp-active: light-dark(#e7effb, #293f5a);
+    --pp-active-text: light-dark(#214c7e, #c3dfff);
+    --pp-success: light-dark(#e5f5ee, #24453e);
+    --pp-success-text: light-dark(#115c50, #b6f0da);
+    --pp-rail: light-dark(#e9eeea, #202d29);
+    --pp-rail-ink: light-dark(#243f3b, #e4f0e8);
+    --pp-rail-muted: light-dark(#44605a, #b9cec4);
+    --pp-rail-hover: light-dark(#dce7df, #2c3d36);
+    --pp-rail-divider: light-dark(#d3ddd4, #394b43);
+    --pp-danger: #a82d38;
+    --pp-danger-ink: light-dark(#a12432, #ffabb3);
+    --pp-danger-bg: light-dark(#fcf0f1, #452e39);
+    --pp-radius: 24px;
+    --pp-heading-font: 'Manrope', 'Segoe UI', sans-serif;
+    font: 400 14px/1.5 'DM Sans', 'Segoe UI', sans-serif;
+    color: var(--pp-text);
+  }
+  #purchasepilot-preview *, #purchasepilot-preview *::before, #purchasepilot-preview *::after { box-sizing: border-box; }
+  #purchasepilot-preview [hidden] { display: none !important; }
+  #purchasepilot-preview :is(h1,h2,h3,p,dl,dd) { margin: 0; color: inherit; }
+  #purchasepilot-preview :is(h1,h2,h3) { font-family: var(--pp-heading-font); }
+  #purchasepilot-preview h1 { font-size: clamp(25px, 4.5vw, 37px); line-height: 1.15; letter-spacing: -.045em; font-weight: 800; }
+  #purchasepilot-preview h2 { font-size: 16px; font-weight: 800; line-height: 1.3; letter-spacing: -.02em; }
+  #purchasepilot-preview h3 { font-size: 14px; font-weight: 800; }
+  #purchasepilot-preview button, #purchasepilot-preview input, #purchasepilot-preview textarea { font: inherit; }
+  #purchasepilot-preview button { cursor: pointer; }
+  #purchasepilot-preview :focus-visible { outline: 2px solid light-dark(#226aa1, #9fd3ff); outline-offset: 3px; }
+  #purchasepilot-preview .pp-window { min-height: 492px; display: grid; grid-template-columns: 208px minmax(0, 1fr); border: 1px solid var(--pp-line); overflow: hidden; border-radius: 20px; background: var(--pp-bg); }
+  #purchasepilot-preview .pp-sidebar { display: flex; flex-direction: column; gap: 20px; padding: 23px 15px 17px; background: var(--pp-rail); color: var(--pp-rail-ink); border-inline-end: 1px solid var(--pp-rail-divider); }
+  #purchasepilot-preview .pp-brand { display: flex; align-items: center; gap: 10px; padding-inline: 5px; white-space: nowrap; font: 800 17px/1.3 var(--pp-heading-font); letter-spacing: -.035em; }
+  #purchasepilot-preview .pp-mark { display: block; width: 32px; height: 32px; }
+  #purchasepilot-preview :is(.pp-mark, .pp-scout-launch) svg { display: block; width: 100%; height: 100%; }
+  #purchasepilot-preview .pp-nav { display: grid; gap: 5px; }
+  #purchasepilot-preview .pp-nav button { display: flex; align-items: center; gap: 11px; padding: 9px 10px; min-height: 42px; text-align: left; font-weight: 600; color: var(--pp-rail-muted); background: transparent; border: 1px solid transparent; border-radius: 9px; }
+  #purchasepilot-preview .pp-nav button:hover { background: var(--pp-rail-hover); color: var(--pp-rail-ink); }
+  #purchasepilot-preview .pp-nav button[aria-current], #purchasepilot-preview .pp-subnav [aria-pressed="true"] { background: var(--pp-logo); border-color: var(--pp-logo); color: #fffaf0; }
+  #purchasepilot-preview .pp-demo { margin-top: auto; padding: 5px; color: var(--pp-rail-muted); font-size: 12px; }
+  #purchasepilot-preview .pp-workspace { position: relative; min-width: 0; padding: 30px clamp(17px, 4vw, 39px) 72px; }
+  #purchasepilot-preview .pp-heading { margin: 2px 0 20px; padding: 1px 0 1px 16px; border-left: 4px solid light-dark(#487eba, #88b7ed); }
+  #purchasepilot-preview .pp-heading p { margin-top: 8px; color: var(--pp-muted); }
+  #purchasepilot-preview .pp-list { background: var(--pp-panel); border: 1px solid var(--pp-panel-line); border-radius: var(--pp-radius); overflow: hidden; }
+  #purchasepilot-preview .pp-list-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; padding: 16px 18px; background: var(--pp-panel-heading); border-bottom: 1px solid var(--pp-panel-line); }
+  #purchasepilot-preview .pp-recent, #purchasepilot-preview .pp-recent .pp-list-heading { background: var(--pp-paper); border-color: var(--pp-line); }
+  #purchasepilot-preview .pp-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  #purchasepilot-preview .pp-summary > div { display: grid; gap: 2px; min-width: 0; padding: 10px 14px; border-radius: 14px; color: var(--pp-panel-ink); background: var(--pp-panel-summary); }
+  #purchasepilot-preview .pp-summary strong { font: 800 21px/1.25 var(--pp-heading-font); }
+  #purchasepilot-preview .pp-summary span { font-size: 12px; }
+  #purchasepilot-preview .pp-dashboard-charts { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+  #purchasepilot-preview .pp-categories { grid-column: 1 / -1; }
+  #purchasepilot-preview :is(.pp-trend-content, .pp-budget-content, .pp-category-content) { padding: 13px 16px 15px; }
+  #purchasepilot-preview .pp-trend-bars { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding: 0; margin: 0; list-style: none; }
+  #purchasepilot-preview .pp-trend-bars li { display: grid; gap: 3px; text-align: center; font-variant-numeric: tabular-nums; }
+  #purchasepilot-preview .pp-trend-bars strong { font-size: 11px; }
+  #purchasepilot-preview .pp-trend-column { display: flex; align-items: end; justify-content: center; height: 82px; border-bottom: 1px solid var(--pp-panel-line); }
+  #purchasepilot-preview .pp-trend-column i { width: min(62%, 30px); height: var(--pp-bar-height); border-radius: 4px 4px 0 0; background: var(--pp-chart-slate); }
+  #purchasepilot-preview .pp-trend-bars li:last-child .pp-trend-column i { background: var(--pp-chart-teal); }
+  #purchasepilot-preview .pp-ring { flex: none; display: grid; place-items: center; width: var(--pp-ring-size, 88px); aspect-ratio: 1; border-radius: 50%; background: var(--pp-ring-fill); }
+  #purchasepilot-preview .pp-ring-center { display: grid; align-content: center; justify-items: center; gap: 2px; width: 76%; aspect-ratio: 1; border-radius: 50%; background: var(--pp-panel); font-variant-numeric: tabular-nums; }
+  #purchasepilot-preview .pp-ring-center strong { font-family: var(--pp-heading-font); }
+  #purchasepilot-preview .pp-budget-chart-body { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  #purchasepilot-preview .pp-budget-content .pp-button { margin-top: 10px; }
+  #purchasepilot-preview .pp-category-content { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 15px; }
+  #purchasepilot-preview .pp-category-content .pp-ring { --pp-ring-size: 116px; }
+  #purchasepilot-preview .pp-category-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 20px; padding: 0; margin: 0; list-style: none; }
+  #purchasepilot-preview .pp-category-legend li { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; align-items: center; gap: 6px; font-size: 12px; }
+  #purchasepilot-preview .pp-category-legend i { width: 8px; height: 8px; border-radius: 50%; background: var(--pp-swatch); }
+  #purchasepilot-preview .pp-category-legend strong { font-variant-numeric: tabular-nums; }
+  #purchasepilot-preview .pp-subnav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  #purchasepilot-preview .pp-card-benefits { margin-bottom: 12px; }
+  #purchasepilot-preview .pp-settings-body { padding: 14px 18px; }
+  #purchasepilot-preview .pp-settings-body dl { display: grid; gap: 9px; }
+  #purchasepilot-preview .pp-settings-body dl > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px; }
+  #purchasepilot-preview .pp-settings-body dt { font-weight: 700; }
+  #purchasepilot-preview .pp-settings-body dd { color: var(--pp-muted); }
+  #purchasepilot-preview #pp-count { color: var(--pp-muted); font-size: 12px; }
+  #purchasepilot-preview .pp-row { display: grid; grid-template-columns: minmax(130px, 1.2fr) minmax(72px, .55fr) minmax(72px, .55fr) auto; gap: 9px; align-items: center; min-height: 73px; padding: 12px 16px; }
+  #purchasepilot-preview .pp-row + .pp-row { border-top: 1px solid var(--pp-line); }
+  #purchasepilot-preview .pp-name { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+  #purchasepilot-preview .pp-name strong { font-weight: 700; }
+  #purchasepilot-preview .pp-meta { display: block; color: var(--pp-muted); font-size: 12px; }
+  #purchasepilot-preview .pp-amount { justify-self: start; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #purchasepilot-preview .pp-badge { background: var(--pp-active); color: var(--pp-active-text); }
+  #purchasepilot-preview .pp-tile { background: var(--pp-panel-summary); color: var(--pp-panel-ink); }
+  #purchasepilot-preview .pp-recent .pp-tile { background: var(--pp-active); color: var(--pp-active-text); }
+  #purchasepilot-preview .pp-badge { justify-self: start; padding: 3px 8px; border-radius: 20px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  #purchasepilot-preview .pp-badge[data-tone="green"] { background: var(--pp-success); color: var(--pp-success-text); }
+  #purchasepilot-preview .pp-badge[data-tone="amber"] { background: light-dark(#fff0d7, #493a26); color: light-dark(#75460c, #ffda9c); }
+  #purchasepilot-preview .pp-badge[data-tone="blue"] { background: light-dark(#e9f1fc, #2a405b); color: light-dark(#2f568d, #bed9ff); }
+  #purchasepilot-preview .pp-tile { display: grid; flex: 0 0 32px; width: 32px; height: 32px; place-items: center; border-radius: 9px; }
+  #purchasepilot-preview .pp-icon { width: 15px; height: 15px; flex: 0 0 15px; position: relative; display: inline-grid; place-items: center; font-style: normal; }
+  #purchasepilot-preview .pp-receipt { border: 1.5px solid; border-radius: 3px; }
+  #purchasepilot-preview .pp-receipt::after { content: ''; width: 7px; height: 4px; border-block: 1px solid; }
+  #purchasepilot-preview .pp-home, #purchasepilot-preview .pp-gear { font: 700 19px/15px 'Segoe UI Symbol', sans-serif; }
+  #purchasepilot-preview .pp-card-icon { border: 1.5px solid; height: 12px; border-radius: 3px; }
+  #purchasepilot-preview .pp-card-icon::after { content: ''; align-self: start; margin-top: 3px; width: 100%; border-top: 1px solid; }
+  #purchasepilot-preview .pp-refund::after { content: '↶'; font: 700 20px/14px 'Segoe UI', sans-serif; }
+  #purchasepilot-preview .pp-shield { border: 1.5px solid; border-radius: 4px 4px 8px 8px; }
+  #purchasepilot-preview .pp-shield::after { content: ''; width: 7px; height: 4px; border-left: 1.5px solid; border-bottom: 1.5px solid; transform: translateY(-1px) rotate(-45deg); }
+  #purchasepilot-preview .pp-budget { border: 1.5px solid; border-radius: 3px; }
+  #purchasepilot-preview .pp-budget::after { content: ''; width: 8px; height: 6px; border-bottom: 1px solid; background: linear-gradient(to top, currentColor 0 100%) left bottom / 2px 3px no-repeat, linear-gradient(to top, currentColor 0 100%) center bottom / 2px 5px no-repeat, linear-gradient(to top, currentColor 0 100%) right bottom / 2px 7px no-repeat; }
+  #purchasepilot-preview .pp-button { display: inline-flex; align-items: center; justify-content: center; min-height: 35px; padding: 6px 11px; border: 1px solid var(--pp-line); border-radius: 8px; color: var(--pp-text); background: var(--pp-paper); font-size: 13px; font-weight: 700; white-space: nowrap; }
+  #purchasepilot-preview .pp-button:hover { background: var(--pp-bg); }
+  #purchasepilot-preview .pp-primary { color: #fff; background: var(--pp-accent); border-color: transparent; }
+  #purchasepilot-preview .pp-primary:hover { background: color-mix(in srgb, var(--pp-accent) 87%, #000); }
+  #purchasepilot-preview .pp-remove { color: var(--pp-danger-ink); }
+  #purchasepilot-preview .pp-danger { color: #fff; background: var(--pp-danger); border-color: transparent; }
+  #purchasepilot-preview .pp-danger:hover { background: #902530; }
+  #purchasepilot-preview .pp-feedback:not(:empty) { margin-top: 10px; color: var(--pp-active-text); font-weight: 700; }
+  #purchasepilot-preview .pp-scout-launch { display: flex; align-items: center; gap: 8px; position: absolute; z-index: 1; bottom: 12px; right: 14px; border: 1px solid var(--pp-line); border-radius: 30px; padding: 3px 13px 3px 3px; background: var(--pp-paper); color: var(--pp-text); font-size: 13px; font-weight: 700; box-shadow: 0 4px 16px #142e3021; }
+  #purchasepilot-preview .pp-scout-launch > :first-child { width: 40px; height: 40px; }
+  #purchasepilot-preview .pp-scout-launch:hover, #purchasepilot-preview .pp-scout-launch[aria-expanded="true"] { background: var(--pp-active); }
+  #purchasepilot-preview #pp-scout-panel { position: absolute; z-index: 2; right: 14px; bottom: 69px; width: min(calc(100% - 28px), 340px); border: 1px solid var(--pp-panel-line); border-radius: var(--pp-radius); background: var(--pp-panel); box-shadow: 0 12px 40px #10233040; }
+  #purchasepilot-preview #pp-scout-panel .pp-dialog-body { display: grid; justify-items: start; gap: 9px; }
+  #purchasepilot-preview .pp-scout-answer { padding: 7px 10px; border-radius: 10px; background: var(--pp-active); color: var(--pp-active-text); }
+  #purchasepilot-preview .pp-empty { padding: 22px 18px; color: var(--pp-muted); }
+  #purchasepilot-preview .pp-dialog { position: absolute; inset: 0; margin: auto; width: min(calc(100% - 26px), 540px); max-width: none; max-height: calc(100% - 20px); padding: 0; overflow: auto; background: var(--pp-panel); color: var(--pp-text); border: 1px solid var(--pp-panel-line); border-radius: var(--pp-radius); box-shadow: 0 20px 70px #10233055; }
+  #purchasepilot-preview .pp-dialog[data-mode="remove"] { width: min(calc(100% - 26px), 430px); }
+  #purchasepilot-preview .pp-dialog::backdrop { background: #0e222d9c; }
+  #purchasepilot-preview .pp-dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 16px 19px; border-bottom: 1px solid var(--pp-line); }
+  #purchasepilot-preview .pp-dialog-head h2 { font-size: 21px; overflow-wrap: anywhere; }
+  #purchasepilot-preview .pp-dialog-head p { color: var(--pp-muted); font-size: 12px; margin-bottom: 3px; }
+  #purchasepilot-preview .pp-close { min-width: 35px; padding-inline: 8px; font-size: 19px; line-height: 1; }
+  #purchasepilot-preview .pp-dialog-body { padding: 14px 19px 17px; }
+  #purchasepilot-preview .pp-dialog-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 7px; padding: 12px 19px; background: var(--pp-panel-heading); border-top: 1px solid var(--pp-panel-line); }
+  #purchasepilot-preview .pp-dialog-foot .pp-remove { margin-right: auto; }
+  #purchasepilot-preview .pp-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-bottom: 13px; margin-bottom: 14px; border-bottom: 1px solid var(--pp-line); }
+  #purchasepilot-preview .pp-facts dt { color: var(--pp-muted); font-size: 12px; }
+  #purchasepilot-preview .pp-facts dd { margin-top: 4px; font-weight: 700; overflow-wrap: anywhere; }
+  #purchasepilot-preview .pp-markdown { margin-top: 5px; overflow-wrap: anywhere; }
+  #purchasepilot-preview .pp-markdown p + p, #purchasepilot-preview .pp-markdown ul + p { margin-top: 5px; }
+  #purchasepilot-preview .pp-markdown ul { padding-left: 20px; margin: 3px 0; }
+  #purchasepilot-preview .pp-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #purchasepilot-preview .pp-fields label, #purchasepilot-preview .pp-notes label { display: grid; gap: 3px; font-weight: 700; min-width: 0; }
+  #purchasepilot-preview :is(input,textarea) { width: 100%; padding: 6px 9px; border: 1px solid var(--pp-line); border-radius: 8px; background: var(--pp-paper); color: var(--pp-text); }
+  #purchasepilot-preview .pp-notes { margin-top: 12px; }
+  #purchasepilot-preview .pp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 5px 0; }
+  #purchasepilot-preview .pp-tools span { margin-left: auto; color: var(--pp-muted); font-size: 12px; }
+  #purchasepilot-preview textarea { min-height: 68px; resize: vertical; }
+  #purchasepilot-preview .pp-confirm-copy { padding: 10px; border-radius: 8px; background: var(--pp-danger-bg); }
+  #purchasepilot-preview .pp-confirm-copy strong { overflow-wrap: anywhere; }
+  @media (max-width: 720px) {
+    #purchasepilot-preview .pp-window { grid-template-columns: 165px minmax(0, 1fr); }
+    #purchasepilot-preview .pp-sidebar { padding-inline: 10px; }
+    #purchasepilot-preview .pp-nav button { padding-inline: 7px; gap: 7px; font-size: 13px; }
+    #purchasepilot-preview .pp-dashboard-charts { grid-template-columns: minmax(0, 1fr); }
+    #purchasepilot-preview .pp-category-legend { grid-template-columns: minmax(0, 1fr); }
+    #purchasepilot-preview .pp-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+    #purchasepilot-preview .pp-row .pp-amount { grid-column: 2; grid-row: 1; }
+    #purchasepilot-preview .pp-row .pp-badge { grid-column: 1; grid-row: 2; margin-left: 42px; }
+    #purchasepilot-preview .pp-row .pp-button { grid-column: 3; grid-row: 1 / span 2; }
+  }
+  @media (max-width: 540px) {
+    #purchasepilot-preview .pp-window { grid-template-columns: minmax(0, 1fr); }
+    #purchasepilot-preview .pp-sidebar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 12px; gap: 9px; border-inline-end: 0; border-block-end: 1px solid var(--pp-rail-divider); }
+    #purchasepilot-preview .pp-nav { grid-column: 1 / -1; grid-row: 2; grid-template-columns: 1fr 1fr; }
+    #purchasepilot-preview .pp-demo { grid-column: 2; grid-row: 1; margin: 0; }
+    #purchasepilot-preview .pp-workspace { padding: 19px 11px 69px; }
+    #purchasepilot-preview .pp-summary { gap: 5px; }
+    #purchasepilot-preview .pp-summary > div { padding-inline: 7px; }
+    #purchasepilot-preview .pp-summary strong { font-size: 17px; }
+    #purchasepilot-preview .pp-category-content { gap: 9px; }
+    #purchasepilot-preview .pp-category-content .pp-ring { --pp-ring-size: 96px; }
+    #purchasepilot-preview .pp-heading { margin-bottom: 17px; }
+    #purchasepilot-preview .pp-row { padding: 9px; gap: 5px; }
+    #purchasepilot-preview .pp-name { gap: 6px; }
+    #purchasepilot-preview .pp-row .pp-badge { margin-left: 38px; }
+  }
+  @media (pointer: coarse) {
+    #purchasepilot-preview button { min-height: 44px; }
+    #purchasepilot-preview input, #purchasepilot-preview textarea { font-size: 16px; }
+  }
+</style>
+
+<script>
+(() => {
+  const root = document.getElementById('purchasepilot-preview');
+  const dialog = root.querySelector('dialog');
+  const recordList = root.querySelector('#pp-record-list');
+  const records = root.querySelector('#pp-records');
+  const feedback = root.querySelector('.pp-feedback');
+  const summary = root.querySelector('.pp-summary');
+  const dashboardCharts = root.querySelector('.pp-dashboard-charts');
+  const tracking = root.querySelector('.pp-tracking');
+  const settings = root.querySelector('.pp-settings');
+  const scout = root.querySelector('#pp-scout-panel');
+  const scoutLaunch = root.querySelector('.pp-scout-launch');
+  const settingGroups = {
+    General: [['Startup view', 'Dashboard'], ['Purchase history', 'Newest first']],
+    Accessibility: [['Appearance', 'Use system setting'], ['Reduce motion', 'Use system setting']],
+    'Account Info': [['Account', 'Sample account'], ['Two-step verification', 'Off']],
+    'Personal Preferences': [['Default currency', 'USD'], ['Scout', 'Available']],
+    'Data & Integrations': [['Receipt data', 'Stored on this device'], ['Gmail', 'Disconnected']]
+  };
+  const sections = {
+    purchases: {
+      title: 'Purchases', description: 'Keep receipts and purchase details together.', list: 'Recent purchases', noun: 'purchase', icon: 'receipt', labels: ['Merchant', 'Total amount'], context: 'Purchase date',
+      items: [
+        { name: 'QuietComfort headphones', source: 'Best Buy', amount: 249.99, category: 'Electronics', status: 'Receipt saved', tone: 'green', context: 'Dec 1, 2026', notes: '**Gift purchase.** Keep the original packaging.\n\n- Receipt saved to the library\n- Serial number is on the box' },
+        { name: 'Desk lamp', source: 'Target', amount: 48.50, category: 'Home', status: 'Return open', tone: 'amber', context: 'Nov 29, 2026', notes: '**Return by Dec 29.** Keep the receipt handy.' },
+        { name: 'Pantry restock', source: 'Whole Foods', amount: 72.30, category: 'Groceries', status: 'Receipt saved', tone: 'green', context: 'Nov 27, 2026', notes: '' }
+      ]
+    },
+    returns: {
+      title: 'Returns & Refunds', description: 'Track return deadlines and refund payments.', list: 'Upcoming return deadlines', noun: 'return', icon: 'refund', labels: ['Merchant', 'Purchase amount'], context: 'Return by',
+      items: [
+        { name: 'Desk lamp', source: 'Target', amount: 48.50, status: 'Return open', tone: 'amber', context: 'Dec 29, 2026', notes: '**Return by Dec 29.** Keep the receipt handy.' }
+      ]
+    },
+    refunds: {
+      title: 'Returns & Refunds', description: 'Track refunds from request to payment.', list: 'Current refunds', noun: 'refund', icon: 'refund', labels: ['Merchant', 'Refund amount'], context: 'Expected by',
+      items: [
+        { name: 'Trail runners', source: 'REI', amount: 119, status: 'In progress', tone: 'amber', context: 'Dec 9, 2026', notes: '**Return dropped off Dec 2.**\n\n- Keep the drop-off receipt\n- Check the original card for the refund' },
+        { name: 'Wool overshirt', source: 'Uniqlo', amount: 59.90, status: 'Requested', tone: 'blue', context: 'Dec 12, 2026', notes: '*Return label is in the confirmation email.*' }
+      ]
+    },
+    warranties: {
+      title: 'Warranties', description: 'Find your protection plans and coverage dates.', list: 'Protection plans', noun: 'protection plan', icon: 'shield', labels: ['Provider', 'Plan cost'], context: 'Coverage ends',
+      items: [
+        { name: 'Espresso machine', source: 'Breville', amount: 64.99, status: 'Active', tone: 'green', context: 'Oct 18, 2028', notes: '**Keep the proof of purchase.**\n\n- Claim requires the serial number\n- Coverage details are in the plan document' },
+        { name: 'External monitor', source: 'Dell', amount: 39.99, status: 'Expiring soon', tone: 'amber', context: 'Dec 18, 2026', notes: '*Confirm renewal options with Dell.*' }
+      ]
+    },
+    policies: {
+      title: 'Cards & Policies', description: 'Review card benefits and keep your policy documents together.', list: 'Policy documents', noun: 'policy document', icon: 'card-icon', labels: ['Issuer'], context: 'Added on',
+      items: [
+        { name: 'Purchase protection guide', source: 'Visa', status: 'PDF saved', tone: 'blue', context: 'Nov 22, 2026', notes: '**Purchase protection** details are in the saved benefits guide.' },
+        { name: 'Extended warranty terms', source: 'American Express', status: 'PDF saved', tone: 'blue', context: 'Nov 8, 2026', notes: 'Keep the **original receipt** with the warranty documents.' }
+      ]
+    },
+    budgets: {
+      title: 'Budgets', description: 'Review spending limits by time frame.', list: 'Budget limits', noun: 'budget', icon: 'budget', labels: ['Time frame', 'Budget limit'], context: 'Period',
+      items: [
+        { name: 'December spending', source: 'Monthly', amount: 800, dashboard: true, status: 'On track', tone: 'green', context: 'Dec 1–31, 2026', notes: '**Prioritize essentials.**\n\n- Groceries: $320\n- Gifts: $150' },
+        { name: 'Holiday gifts', source: 'Custom dates', amount: 150, status: 'Near limit', tone: 'amber', context: 'Nov 20–Dec 25, 2026', notes: '**Include shipping** in the total.' }
+      ]
+    }
+  };
+  let current = 'dashboard';
+  let selectedSetting = 'General';
+  let selected = null;
+  let opener = null;
+  const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+  const wholeDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  const months = ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const categoryColors = { Electronics: 'teal', Home: 'slate', Groceries: 'amber', Clothing: 'plum' };
+  const earlierSpending = [
+    ['Jul', 'Groceries', 182.40], ['Jul', 'Home', 146], ['Aug', 'Electronics', 321], ['Aug', 'Clothing', 157],
+    ['Sep', 'Groceries', 214], ['Sep', 'Home', 167], ['Oct', 'Electronics', 345], ['Oct', 'Home', 177],
+    ['Oct', 'Groceries', 102], ['Nov', 'Groceries', 248], ['Nov', 'Clothing', 139]
+  ];
+  const encode = (value) => String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+  const icon = (name) => `<i aria-hidden="true" class="pp-icon pp-${name}"></i>`;
+  const badge = (item) => `<span class="pp-badge" data-tone="${item.tone}">${encode(item.status)}</span>`;
+  const button = (action, label, className = '', attributes = '') => `<button type="button" class="pp-button ${className}" data-action="${action}" ${attributes}>${label}</button>`;
+  const recordSection = () => sections[current === 'dashboard' ? 'purchases' : current];
+
+  function markdown(value) {
+    if (!value.trim()) return '<p class="pp-meta">No notes added.</p>';
+    const format = (line) => encode(line).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    return value.trim().split(/\n\s*\n/).map((block) => {
+      const lines = block.split('\n');
+      const content = [];
+      let bulletItems = [];
+      function appendList() {
+        if (bulletItems.length) content.push(`<ul>${bulletItems.join('')}</ul>`);
+        bulletItems = [];
+      }
+      for (const line of lines) {
+        if (line.startsWith('- ')) {
+          bulletItems.push(`<li>${format(line.slice(2))}</li>`);
+        } else {
+          appendList();
+          content.push(`<p>${format(line)}</p>`);
+        }
+      }
+      appendList();
+      return content.join('');
+    }).join('');
+  }
+
+  function spendingRing(entries, maximum, label, value) {
+    let position = 0;
+    const slices = entries.map(([category, amount]) => {
+      const start = position;
+      position += amount / maximum * 100;
+      return `var(--pp-chart-${categoryColors[category]}) ${start}% ${position}%`;
+    });
+    if (position < 100) slices.push(`var(--pp-chart-track) ${position}% 100%`);
+    return `<div class="pp-ring" style="--pp-ring-fill:conic-gradient(${slices.join(',')})">
+      <div class="pp-ring-center">${label ? `<span class="pp-meta">${label}</span>` : ''}<strong>${value}</strong></div>
+    </div>`;
+  }
+
+  function renderDashboard(items) {
+    const monthlyTotals = new Map(months.map((month) => [month, 0]));
+    const categoryTotals = new Map();
+    const currentCategories = new Map();
+    const spending = earlierSpending.concat(items.map((item) => [item.context.slice(0, 3), item.category, item.amount]));
+    for (const [month, category, amount] of spending) {
+      monthlyTotals.set(month, monthlyTotals.get(month) + amount);
+      categoryTotals.set(category, (categoryTotals.get(category) || 0) + amount);
+      if (month === 'Dec') currentCategories.set(category, (currentCategories.get(category) || 0) + amount);
+    }
+
+    const spent = monthlyTotals.get('Dec');
+    summary.innerHTML = `
+      <div><span>Spent this month</span><strong>${currency.format(spent)}</strong></div>
+      <div><span>Open returns</span><strong>${sections.returns.items.length}</strong></div>
+      <div><span>Active warranties</span><strong>${sections.warranties.items.length}</strong></div>`;
+
+    const peak = Math.max(...monthlyTotals.values(), 1);
+    dashboardCharts.querySelector('.pp-trend-content').innerHTML = `<ol class="pp-trend-bars" aria-label="Monthly spending in dollars">${
+      [...monthlyTotals].map(([month, amount]) => `<li title="${month} 2026: ${currency.format(amount)}">
+        <strong>${wholeDollars.format(amount)}</strong>
+        <div class="pp-trend-column" aria-hidden="true"><i style="--pp-bar-height:${amount / peak * 100}%"></i></div>
+        <span class="pp-meta">${month}</span></li>`).join('')
+    }</ol>`;
+
+    const budget = sections.budgets.items.find((item) => item.dashboard);
+    dashboardCharts.querySelector('.pp-budget-content').innerHTML = budget ? `
+      <div class="pp-budget-chart-body">
+        ${spendingRing([...currentCategories], Math.max(budget.amount, spent), 'Budget used', `${Math.round(spent / budget.amount * 100)}%`)}
+        <div><strong>${currency.format(spent)} of ${currency.format(budget.amount)}</strong>
+          <p class="pp-meta">${currency.format(Math.abs(budget.amount - spent))} ${spent > budget.amount ? 'over budget' : 'remaining'}</p></div>
+      </div>${button('open-budgets', 'Manage budgets')}` : `<p>No monthly budget yet.</p>${button('open-budgets', 'Manage budgets')}`;
+
+    const categories = [...categoryTotals].sort((left, right) => right[1] - left[1]);
+    const total = categories.reduce((sum, [, amount]) => sum + amount, 0);
+    dashboardCharts.querySelector('.pp-category-content').innerHTML = `
+      ${spendingRing(categories, total, 'All-time', currency.format(total))}
+      <ul class="pp-category-legend" aria-label="Spending totals by category">${categories.map(([category, amount]) => `<li>
+        <i aria-hidden="true" style="--pp-swatch:var(--pp-chart-${categoryColors[category]})"></i><span>${category}</span><strong>${currency.format(amount)}</strong>
+      </li>`).join('')}</ul>`;
+  }
+
+  function render() {
+    const isDashboard = current === 'dashboard';
+    const isSettings = current === 'settings';
+    const section = recordSection();
+    const page = isDashboard ? { title: 'Dashboard', description: 'Keep receipts, deadlines, and warranties in one place.' }
+      : isSettings ? { title: 'Settings', description: 'Manage appearance, account details, and integrations.' } : section;
+    root.querySelector('#pp-page-title').textContent = page.title;
+    root.querySelector('#pp-page-description').textContent = page.description;
+    recordList.hidden = isSettings;
+    recordList.classList.toggle('pp-recent', isDashboard || current === 'purchases');
+    root.querySelector('.pp-card-benefits').hidden = current !== 'policies';
+    tracking.hidden = !['returns', 'refunds'].includes(current);
+    tracking.querySelectorAll('button').forEach((tab) => tab.setAttribute('aria-pressed', tab.dataset.tracking === current));
+    settings.hidden = !isSettings;
+    summary.hidden = !isDashboard;
+    dashboardCharts.hidden = !isDashboard;
+    root.querySelectorAll('[data-section]').forEach((tab) => {
+      if (tab.dataset.section === (current === 'refunds' ? 'returns' : current)) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    });
+    if (isSettings) {
+      settings.innerHTML = `
+        <nav class="pp-subnav" aria-label="Settings views">
+          ${Object.keys(settingGroups).map((name) => button('setting', encode(name), '', `aria-pressed="${name === selectedSetting}"`)).join('')}
+        </nav>
+        <div class="pp-list"><div class="pp-list-heading"><h2>${encode(selectedSetting)}</h2></div>
+          <div class="pp-settings-body"><dl>${settingGroups[selectedSetting].map(([name, value]) => `<div><dt>${encode(name)}</dt><dd>${encode(value)}</dd></div>`).join('')}</dl></div>
+        </div>`;
+      return;
+    }
+    if (isDashboard) renderDashboard(section.items);
+    root.querySelector('#pp-list-title').textContent = section.list;
+    root.querySelector('#pp-count').textContent = `${section.items.length} ${section.items.length === 1 ? 'record' : 'records'}`;
+    records.innerHTML = section.items.map((item, index) => `
+      <div class="pp-row">
+        <div class="pp-name"><span class="pp-tile">${icon(section.icon)}</span><div><strong>${encode(item.name)}</strong><span class="pp-meta">${encode(item.source)}</span></div></div>
+        <span class="pp-amount">${section.labels[1] ? currency.format(item.amount) : ''}</span>
+        ${badge(item)}
+        ${button('open', 'View', '', `data-index="${index}" aria-label="View ${encode(item.name)}"`)}
+      </div>`).join('') || '<p class="pp-empty">No records in this view.</p>';
+  }
+
+  function show(mode) {
+    const section = recordSection();
+    const item = section.items[selected];
+    const title = mode === 'details' ? item.name : `${mode === 'edit' ? 'Edit' : 'Delete'} ${section.noun}${mode === 'remove' ? '?' : ''}`;
+    const close = button('close', '×', 'pp-close', 'aria-label="Close dialog"');
+    const header = `<header class="pp-dialog-head"><div><p>${section.title}</p><h2 id="pp-dialog-title">${encode(title)}</h2></div>${close}</header>`;
+    if (mode === 'details') {
+      dialog.innerHTML = `${header}
+        <div class="pp-dialog-body">
+          <dl class="pp-facts">
+            <div><dt>${section.labels[0]}</dt><dd>${encode(item.source)}</dd></div>
+            ${section.labels[1] ? `<div><dt>${section.labels[1]}</dt><dd>${currency.format(item.amount)}</dd></div>` : ''}
+            <div><dt>${section.context}</dt><dd>${encode(item.context)}</dd></div>
+          </dl>
+          <h3>Notes</h3><div class="pp-markdown">${markdown(item.notes)}</div>
+        </div>
+        <footer class="pp-dialog-foot">${button('remove', 'Delete', 'pp-remove')}${button('edit', 'Edit', 'pp-primary', 'autofocus')}</footer>`;
+    } else if (mode === 'edit') {
+      dialog.innerHTML = `<form>${header}
+        <div class="pp-dialog-body">
+          <div class="pp-fields">
+            <label>Name<input name="name" value="${encode(item.name)}" maxlength="120" required autofocus></label>
+            <label>${section.labels[0]}<input name="source" value="${encode(item.source)}" maxlength="80" required></label>
+            ${section.labels[1] ? `<label>${section.labels[1]} ($)<input name="amount" type="number" min="0.01" max="9999999.99" step="0.01" value="${item.amount}" required></label>` : ''}
+          </div>
+          <div class="pp-notes">
+            <label for="pp-note-editor">Notes</label>
+            <div class="pp-tools" role="group" aria-label="Markdown formatting">
+              ${button('bold', 'Bold')}${button('italic', 'Italic')}${button('bullet', 'Bullet list')}
+              <span>Markdown supported</span>
+            </div>
+            <textarea id="pp-note-editor" name="notes" rows="2" maxlength="1000">${encode(item.notes)}</textarea>
+          </div>
+        </div>
+        <footer class="pp-dialog-foot">${button('details', 'Cancel')}<button type="submit" class="pp-button pp-primary">Save changes</button></footer>
+      </form>`;
+    } else {
+      dialog.innerHTML = `${header}
+        <div class="pp-dialog-body"><p class="pp-confirm-copy">Delete <strong>${encode(item.name)}</strong> from this prototype?</p></div>
+        <footer class="pp-dialog-foot">${button('details', 'Cancel', '', 'autofocus')}${button('confirm', `Delete ${section.noun}`, 'pp-danger')}</footer>`;
+    }
+    dialog.dataset.mode = mode;
+    if (!dialog.open) dialog.showModal();
+    else dialog.querySelector('[autofocus]').focus();
+  }
+
+  function toggleScout(open) {
+    scout.hidden = !open;
+    scoutLaunch.setAttribute('aria-expanded', open);
+    (open ? scout.querySelector('[data-action="scout-close"]') : scoutLaunch).focus();
+  }
+
+  root.addEventListener('click', (event) => {
+    const control = event.target.closest('button');
+    if (!control || !root.contains(control)) return;
+    if (control.dataset.section || control.dataset.tracking) {
+      current = control.dataset.section || control.dataset.tracking;
+      feedback.textContent = '';
+      render();
+      return;
+    }
+    switch (control.dataset.action) {
+      case 'open-budgets':
+        root.querySelector('[data-section="budgets"]').click();
+        root.querySelector('[data-section="budgets"]').focus();
+        break;
+      case 'setting':
+        selectedSetting = control.textContent;
+        render();
+        settings.querySelector('[aria-pressed="true"]').focus();
+        break;
+      case 'scout-toggle':
+        toggleScout(scout.hidden);
+        break;
+      case 'scout-close':
+        toggleScout(false);
+        break;
+      case 'scout-question': {
+        const answer = scout.querySelector('.pp-scout-answer');
+        const [item] = sections.returns.items;
+        answer.textContent = item ? `${item.name} from ${item.source} can be returned by ${item.context}.` : 'There are no open returns in the sample data.';
+        answer.hidden = false;
+        break;
+      }
+      case 'open':
+        selected = Number(control.dataset.index);
+        opener = control;
+        feedback.textContent = '';
+        show('details');
+        break;
+      case 'details': case 'edit': case 'remove':
+        show(control.dataset.action);
+        break;
+      case 'close':
+        dialog.close();
+        break;
+      case 'confirm': {
+        const section = recordSection();
+        const [item] = section.items.splice(selected, 1);
+        feedback.textContent = `${item.name} deleted.`;
+        render();
+        dialog.close();
+        break;
+      }
+      case 'bold': case 'italic': case 'bullet': {
+        const editor = dialog.querySelector('textarea');
+        const { selectionStart: start, selectionEnd: end } = editor;
+        const text = editor.value.slice(start, end);
+        const markers = { bold: ['**', '**'], italic: ['*', '*'], bullet: [start && editor.value[start - 1] !== '\n' ? '\n- ' : '- ', ''] };
+        const [before, after] = markers[control.dataset.action];
+        const content = text || (after ? 'text' : 'List item');
+        editor.setRangeText(`${before}${content}${after}`, start, end, 'end');
+        editor.focus();
+        editor.setSelectionRange(start + before.length, start + before.length + content.length);
+        break;
+      }
+    }
+  });
+
+  dialog.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const fields = new FormData(form);
+    for (const field of ['name', 'source']) {
+      if (!fields.get(field).trim()) {
+        form.elements[field].setCustomValidity('Enter a value.');
+        form.elements[field].reportValidity();
+        return;
+      }
+    }
+    const item = recordSection().items[selected];
+    item.name = fields.get('name').trim();
+    item.source = fields.get('source').trim();
+    if (fields.has('amount')) item.amount = Number(fields.get('amount'));
+    item.notes = fields.get('notes');
+    feedback.textContent = `Changes saved for ${item.name}.`;
+    render();
+    show('details');
+  });
+  dialog.addEventListener('input', (event) => event.target.setCustomValidity?.(''));
+  root.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !scout.hidden && !dialog.open && (scout.contains(event.target) || event.target === scoutLaunch)) toggleScout(false);
+  });
+  dialog.addEventListener('close', () => {
+    const replacement = records.querySelector(`[data-index="${selected}"]`) || records.querySelector('button');
+    const activeTab = root.querySelector('[aria-current="page"]');
+    (opener?.isConnected ? opener : replacement || activeTab).focus();
+  });
+
+  render();
+  if (globalThis.Tweak) {
+    const style = { radius: 24, accent: '#28588f', appearance: 'light' };
+    const tweak = new Tweak({ container: root, onChange() {
+      root.style.setProperty('--pp-radius', `${style.radius}px`);
+      root.style.colorScheme = style.appearance;
+      const channels = style.accent.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+      if (!channels) return;
+      const luminance = channels.slice(1).map((channel) => {
+        const value = parseInt(channel, 16) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+      root.style.setProperty('--pp-accent', luminance > 0.18 ? `color-mix(in srgb, ${style.accent} 50%, #000)` : style.accent);
+    } });
+    tweak.addSlider(style, 'radius', { label: 'Panel corner radius', min: 6, max: 24, unit: 'px', reference: '--pp-radius' });
+    tweak.addColorPicker(style, 'accent', { label: 'Primary action color', reference: '--pp-accent' });
+    tweak.addSelect(style, 'appearance', { label: 'Preview appearance', options: [{ label: 'Off-white', value: 'light' }, { label: 'Use system setting', value: 'light dark' }] });
+  }
+})();
+</script>

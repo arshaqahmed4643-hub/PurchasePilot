@@ -10,7 +10,7 @@ import { activeCardOffers, CARD_BENEFITS_LINKS, CARD_ISSUERS, cardProduct } from
 import { validPaymentLabel } from '../dist/model.js';
 import { openStorage } from '../storage.mjs';
 
-async function request(storage, method, body, path = '/api/cards', privacy = { cardAccessUntil: () => Date.now() + 1000 }) {
+async function request(storage, method, body, path = '/api/cards', privacy = { cardsVerified: () => true }) {
   const req = Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []), { method, headers: {} });
   let status, result;
   await handleApi(req, {

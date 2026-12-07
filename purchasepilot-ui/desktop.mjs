@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { startServer } from './server.mjs';
-import { gmailInstallUrl } from './gmail-config.mjs';
+import { gmailAutoGuideUrl, gmailInstallUrl } from './gmail-config.mjs';
 import { CARD_BENEFITS_LINKS } from './dist/card-benefits-data.js';
 
 let server;
@@ -66,6 +66,7 @@ async function openWindow() {
       : undefined;
     server = await startServer({
       port: 0, dataDir, deviceStorage, openEmailFolder: path => shell.openPath(path),
+      gmailAuto: { openAuthorization: url => shell.openExternal(url) },
       gmailDemo: {
         downloads: app.getPath('downloads'),
         extension: join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'gmail-demo-extension'),
@@ -100,7 +101,8 @@ async function openWindow() {
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, plugins: true },
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (CARD_BENEFITS_LINKS.has(url) || (url === gmailInstallUrl && url.startsWith('https://workspace.google.com/marketplace/'))) {
+    if (CARD_BENEFITS_LINKS.has(url) || url === gmailAutoGuideUrl ||
+        (url === gmailInstallUrl && url.startsWith('https://workspace.google.com/marketplace/'))) {
       void shell.openExternal(url).catch(() => {});
     }
     return { action: 'deny' };
@@ -167,7 +169,12 @@ if (!app.requestSingleInstanceLock()) {
     active?.focus();
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => server?.close());
+  app.on('will-quit', () => {
+    if (!server) return;
+    try { server.saveVerificationForShutdown(); }
+    catch (error) { recordEvent('verification-save-failed', { code: error.code }); }
+    server.close();
+  });
   app.whenReady().then(openWindow).catch(error => {
     if (quitting) return;
     recordEvent('startup-failed', { code: error.code });

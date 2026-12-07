@@ -6,7 +6,12 @@ export function prefersReducedMotion() {
 }
 
 export function setupSettings(onSave) {
+  const navigation = document.querySelector('.settings-tabs');
   const tabs = [...document.querySelectorAll('.settings-tabs [role="tab"]')];
+  const compact = matchMedia('(max-width: 850px)');
+  const updateOrientation = () => navigation.setAttribute('aria-orientation', compact.matches ? 'horizontal' : 'vertical');
+  updateOrientation();
+  compact.addEventListener('change', updateOrientation);
   const forms = [...document.querySelectorAll('[data-preferences]')];
   const preferenceFields = form => [...form.elements].filter(field => Object.hasOwn(DEFAULT_SETTINGS, field.name));
   const saveControls = forms.flatMap(form => [...form.querySelectorAll('button')]);
@@ -27,8 +32,8 @@ export function setupSettings(onSave) {
     tab.addEventListener('keydown', event => {
       let next;
       switch (event.key) {
-        case 'ArrowRight': next = (index + 1) % tabs.length; break;
-        case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+        case compact.matches ? 'ArrowRight' : 'ArrowDown': next = (index + 1) % tabs.length; break;
+        case compact.matches ? 'ArrowLeft' : 'ArrowUp': next = (index + tabs.length - 1) % tabs.length; break;
         case 'Home': next = 0; break;
         case 'End': next = tabs.length - 1; break;
         default: return;
@@ -94,7 +99,7 @@ export function setupSettings(onSave) {
     });
     form.querySelector('[data-reset-preferences]').addEventListener('click', () => {
       const defaults = Object.fromEntries(preferenceFields(form).map(field => [field.name, DEFAULT_SETTINGS[field.name]]));
-      void save(form, defaults, 'Defaults restored for this tab.');
+      void save(form, defaults, 'Defaults restored for this section.');
     });
   }
 

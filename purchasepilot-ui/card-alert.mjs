@@ -97,7 +97,8 @@ export function cardAlertFields(sender, subject, ...sources) {
       const merchant = labelValue(line, next, merchantLabel);
       if (merchant) addMerchant(labeledMerchants, merchant);
       const category = labelValue(line, next, categoryLabel);
-      if (category) categoryNames.add(categories.find(([, pattern]) => pattern.test(category))?.[0] || 'Other');
+      const knownCategory = category && categories.find(([, pattern]) => pattern.test(category))?.[0];
+      if (knownCategory) categoryNames.add(knownCategory);
     }
   }
 

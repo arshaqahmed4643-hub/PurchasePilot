@@ -47,7 +47,7 @@ export function createLocalEmailImport(dataDir, openFolder, gmailDemo) {
     return folder;
   }
 
-  async function scanFolder(base, parts, storage, state, seen, current, autoSave = false) {
+  async function scanFolder(base, parts, storage, state, seen, current, fromGmailShortcut = false) {
     let folder;
     try { folder = await checkedFolder(base, parts); }
     catch (error) {
@@ -104,7 +104,10 @@ export function createLocalEmailImport(dataDir, openFolder, gmailDemo) {
         state.unreadable++;
         continue;
       }
-      const result = importGmailReceipt(storage, { id, name, bytes, fields, refund }, autoSave);
+      // A new shortcut download may restore a deleted receipt. Previously scanned files
+      // still stop at hasEmailDownload above, even after restarting PurchasePilot.
+      const result = importGmailReceipt(storage, { id, name, bytes, fields, refund }, fromGmailShortcut,
+        { allowReimport: fromGmailShortcut });
       const newDownload = storage.recordEmailDownload(downloadId);
       if (result === 'duplicate' && newDownload) {
         const firstSaved = storage.getImageCreatedAt(id);

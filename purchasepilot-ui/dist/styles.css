@@ -104,21 +104,21 @@
 #receipt-form-photo { margin-bottom: 16px; }
 #receipt-form-photo summary { cursor: pointer; font-size: 0.8125rem; font-weight: 650; }
 .receipt-form-preview { margin-top: 10px; }
-:is(.receipt-review, .receipt-edit) .receipt-form-preview {
+:is(.receipt-review, .purchase-receipt-preview) .receipt-form-preview {
   max-height: 70dvh;
   overflow: auto;
   background: #f5f1ee;
   border: 1px solid #eee9e5;
   border-radius: 8px;
 }
-:is(.receipt-review, .receipt-edit) .receipt-form-preview .receipt-photo {
+:is(.receipt-review, .purchase-receipt-preview) .receipt-form-preview .receipt-photo {
   max-height: none;
   height: auto;
 }
 #receipt-library { width: min(1200px, calc(100% - 20px)); max-height: calc(100dvh - 20px); }
 #receipt-dialog:is(.receipt-edit, .receipt-review) { max-height: calc(100dvh - 20px); }
 #receipt-dialog.receipt-edit { width: min(1200px, calc(100% - 20px)); scroll-padding-bottom: 80px; }
-#receipt-dialog:is(.receipt-review, .receipt-edit.receipt-pdf-review) { width: min(1440px, calc(100% - 20px)); }
+#receipt-dialog.receipt-review { width: min(1440px, calc(100% - 20px)); }
 #receipt-dialog .dialog-actions { flex-wrap: wrap; }
 #receipt-dialog:is(.receipt-edit, .receipt-review) .dialog-actions { position: sticky; bottom: 0; z-index: 1; }
 .receipt-edit textarea[name="notes"] { min-height: 7rem; }
@@ -139,6 +139,18 @@
   max-height: calc(100dvh - 20px);
   scroll-padding-top: 85px;
 }
+.purchase-receipt-preview { margin-block: 0 16px; }
+.purchase-receipt-preview summary { cursor: pointer; font-weight: 650; }
+.purchase-receipt-preview > .button { margin-top: 10px; }
+.purchase-receipt-preview .receipt-form-preview:empty { display: none; }
+.purchase-email-preview {
+  margin: 0;
+  padding: 12px;
+  font: inherit;
+  font-size: .8125rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 #receipt-coverage-suggestion {
   display: grid;
   gap: 8px;
@@ -152,13 +164,13 @@
   overflow-wrap: anywhere;
 }
 @media (min-width: 760px) {
-  :is(.receipt-review, .receipt-edit:has(:where(#receipt-form-photo[open]:not([hidden])))) .receipt-form-layout {
+  .receipt-review .receipt-form-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
     gap: 22px;
     align-items: start;
   }
-  :is(.receipt-review, .receipt-edit:has(:where(#receipt-form-photo[open]:not([hidden])))) #receipt-form-photo { margin-bottom: 0; }
+  .receipt-review #receipt-form-photo { margin-bottom: 0; }
   .receipt-pdf-review .receipt-form-layout { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 }
 #receipt-form-photo summary { cursor: pointer; }
@@ -540,6 +552,77 @@
 .preference-checkbox input { flex: none; width: 17px; height: 17px; margin: .12em 0 0; accent-color: var(--accent); }
 .preferences-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .settings-card .preferences-status { margin: 0; color: #435868; font-size: .8125rem; }
+#settings-panel {
+  display: grid;
+  grid-template-columns: minmax(175px, 205px) minmax(0, 1fr);
+  gap: clamp(16px, 3vw, 32px);
+  max-width: 1140px;
+  align-items: start;
+}
+#settings-panel .settings-tabs {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--panel-line);
+  border-radius: var(--control-radius);
+  background: var(--panel, white);
+}
+#settings-panel .settings-tabs button {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  font-size: .9rem;
+  white-space: nowrap;
+}
+#settings-panel .settings-tabs button[aria-selected="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+#settings-panel .settings-card { padding: clamp(17px, 3vw, 28px); }
+#settings-panel .settings-card h2 { font-size: 1.2rem; }
+#settings-panel [data-preferences] { max-width: none; }
+#settings-panel .preferences-fields { gap: 0; }
+#settings-panel .preferences-fields label {
+  min-height: 62px;
+  grid-template-columns: minmax(0, 1fr) minmax(135px, 45%);
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--panel-line);
+  padding: 10px 0;
+}
+#settings-panel .preferences-fields .preference-checkbox { flex-direction: row-reverse; justify-content: space-between; }
+#settings-panel .preferences-actions { border-top: 1px solid var(--panel-line); padding-top: 16px; margin-top: 0; }
+.settings-stack { display: grid; gap: 12px; min-width: 0; }
+.settings-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-gmail { border-color: var(--accent-border); }
+.settings-gmail-heading, .settings-data { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+.settings-gmail-heading p { max-width: 60ch; }
+.settings-gmail-setup { margin: 16px 0; padding: 14px 16px; border: 1px solid var(--panel-line); border-radius: var(--control-radius); }
+.settings-gmail-cutoff { padding: 10px 12px; border-radius: var(--control-radius); background: var(--accent-soft); }
+.settings-file-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.settings-file-picker span { min-width: 0; font-size: .8125rem; overflow-wrap: anywhere; }
+.settings-gmail-help { margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--panel-line); font-size: .8125rem; }
+.settings-gmail-help summary { cursor: pointer; font-weight: 650; }
+.settings-gmail-help ol { padding-inline-start: 1.35rem; margin: 10px 0 12px; line-height: 1.55; }
+.settings-gmail-help li + li { margin-top: 5px; }
+.settings-gmail-setup p, .settings-card p:last-child { margin-bottom: 0; }
+.settings-gmail-setup #gmail-auto-file-help { margin-bottom: 12px; }
+.settings-gmail-account { font-weight: 650; overflow-wrap: anywhere; }
+.settings-switch { display: inline-flex; gap: 8px; align-items: center; font-weight: 650; font-size: .85rem; white-space: nowrap; }
+.settings-switch input { inline-size: 18px; block-size: 18px; accent-color: var(--accent); }
+.settings-disclosure summary { cursor: pointer; font-size: .95rem; font-weight: 650; }
+.settings-data > .button { flex-shrink: 0; }
+@media (max-width: 850px) {
+  #settings-panel { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  #settings-panel .settings-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; }
+  #settings-panel .settings-tabs button { width: auto; }
+}
+@media (max-width: 610px) {
+  #settings-panel .preferences-fields label { grid-template-columns: 1fr; }
+  .settings-gmail-heading, .settings-data { flex-direction: column; }
+}
 #account-name { overflow-wrap: anywhere; }
 #account-username-label { color: #000; }
 #mfa-settings { margin: 20px 0; padding-top: 15px; border-top: 1px solid #eee9e5; }
@@ -917,8 +1000,8 @@ body:has(#assistant-dialog[open]) .assistant-launch { visibility: hidden; }
   #assistant-dialog[open][data-view="fullscreen"] { animation: assistant-window-in 160ms ease-out; }
 }
 @keyframes assistant-slide-in {
-  from { transform: translateX(100%); }
-  to { transform: translateX(0); }
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
 }
 @keyframes assistant-window-in {
   from { opacity: 0; transform: scale(.98); }
@@ -928,12 +1011,12 @@ body:has(#assistant-dialog[open]) .assistant-launch { visibility: hidden; }
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: 10px;
+  gap: 18px;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 20px 24px;
-  background: #fcfaf8;
+  background: #fffdfc;
 }
 .assistant-message {
   justify-self: start;
@@ -947,6 +1030,20 @@ body:has(#assistant-dialog[open]) .assistant-launch { visibility: hidden; }
   line-height: 1.5;
 }
 .assistant-message.user { justify-self: end; background: #e6f3ee; }
+.assistant-message { margin: 0; font-size: .875rem; }
+.assistant-message.assistant {
+  max-width: min(100%, 68ch);
+  padding: 2px 0;
+  background: transparent;
+  line-height: 1.6;
+  white-space: normal;
+}
+.assistant-message > * { margin: 0; }
+.assistant-message > * + * { margin-top: .65em; }
+.assistant-message h3 { font-size: 1rem; line-height: 1.35; }
+.assistant-message :is(ul, ol) { padding-inline-start: 1.5em; }
+.assistant-message li + li { margin-top: .35em; }
+.assistant-message code { background: #edf2f0; padding: .1em .3em; border-radius: 4px; }
 .assistant-transcript .button {
   justify-self: start;
   max-width: 100%;
@@ -1133,3 +1230,18 @@ body:has(#assistant-dialog[open]) .assistant-launch { visibility: hidden; }
 #email-review-link { color: inherit; font-weight: 700; text-decoration: underline; }
 #refund-edit-error:empty, #refund-link-note:empty { display: none; }
 :root[data-contrast="high"] .refund-badge { border: 1px solid currentColor; }
+.filtered-summary {
+  border-inline-start: 1px solid #cad5d4;
+  padding-inline-start: 10px;
+  font-size: .8rem;
+  color: #465968;
+  white-space: nowrap;
+}
+.filtered-summary strong { color: #174f49; font-variant-numeric: tabular-nums; }
+.filters:has(#toggle-history-filters:not([hidden])) { flex-wrap: wrap; align-items: center; }
+#purchase-search { min-width: min(12em, 100%); }
+#purchase-history-filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(9rem,100%),1fr)); align-items: end; }
+#purchase-history-filters :is(input, select) { width: 100%; min-width: 0; font-weight: 400; }
+#filter-error { grid-column: 1 / -1; }
+.purchases-panel:has(#edit-history:not([hidden])) #purchase-rows td:has(+ td > .item-button) { font-weight: 700; }
+.purchases-panel:has(#edit-history:not([hidden])) .item-button { font-weight: 400; }

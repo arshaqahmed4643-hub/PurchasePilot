@@ -11,6 +11,12 @@ npm run desktop
 
 To run in a browser during development, use `npm start` and open <http://127.0.0.1:4173/>. The development server uses a separate local database from the installed desktop app.
 
+### Automatic Gmail import
+
+Open **Settings → Gmail & data** in the Windows desktop app. To test with your own Google Cloud project, enable the Gmail API, configure the OAuth consent screen, and create a **Desktop app** OAuth client. If the Google project is in Testing, add your Gmail address as a test user. Download the client JSON, select it under **Automatic Gmail import**, then choose **Connect Gmail** and approve read-only access in your browser. For a configured build or test launch, the app also accepts `PURCHASEPILOT_GMAIL_CLIENT_ID` and `PURCHASEPILOT_GMAIL_CLIENT_SECRET` in its environment. Keep the downloaded client configuration out of source control. [Google Desktop OAuth setup](https://developers.google.com/identity/protocols/oauth2/native-app) · [Gmail API scopes](https://developers.google.com/workspace/gmail/api/auth/scopes)
+
+PurchasePilot checks Gmail's `category:purchases` search while you are signed in. Connecting or turning **Automatic sync** back on starts a new import window for mail received after that moment. Choose **Disconnect** to remove the connection. The Chrome shortcut and Gmail add-on are available separately for manual imports.
+
 ## Enable Ask Scout
 
 1. Open [OpenAI API Keys](https://platform.openai.com/api-keys) and select **Create new secret key**.

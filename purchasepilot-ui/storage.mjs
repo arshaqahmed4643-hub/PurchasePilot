@@ -16,6 +16,13 @@ export function openStorage(directory) {
       id INTEGER PRIMARY KEY CHECK (id = 1),
       encrypted BLOB NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS gmail_auto_connection (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      encrypted BLOB NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS gmail_auto_processed (
+      digest TEXT PRIMARY KEY
+    );
     CREATE TABLE IF NOT EXISTS local_email_imports (id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS email_downloads (id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS dismissed_attention (key TEXT PRIMARY KEY);
@@ -189,6 +196,21 @@ export function openStorage(directory) {
     clearGmailConnection() {
       db.prepare('DELETE FROM gmail_connection WHERE id = 1').run();
     },
+    getGmailAutoConnection() {
+      return db.prepare('SELECT encrypted FROM gmail_auto_connection WHERE id = 1').get()?.encrypted;
+    },
+    saveGmailAutoConnection(encrypted) {
+      db.prepare('INSERT OR REPLACE INTO gmail_auto_connection VALUES (1, ?)').run(encrypted);
+    },
+    clearGmailAutoConnection() {
+      db.prepare('DELETE FROM gmail_auto_connection WHERE id = 1').run();
+    },
+    hasGmailAutoProcessed(digest) {
+      return Boolean(db.prepare('SELECT 1 FROM gmail_auto_processed WHERE digest = ?').get(digest));
+    },
+    recordGmailAutoProcessed(digest) {
+      db.prepare('INSERT OR IGNORE INTO gmail_auto_processed VALUES (?)').run(digest);
+    },
     listDismissedAttention() {
       return dismissedAttention.all().map(row => row.key);
     },
@@ -253,11 +275,12 @@ export function openStorage(directory) {
     recordEmailDownload(id) {
       return Boolean(markEmailDownload.run(id).changes);
     },
-    importEmailReceipt(id, name, content, review, purchase) {
+    importEmailReceipt(id, name, content, review, purchase, { allowReimport = false } = {}) {
       db.exec('BEGIN IMMEDIATE');
       try {
-        const fresh = markLocalEmailImport.run(id).changes;
-        if (fresh && sameEmail.get(id, content)) {
+        const firstImport = markLocalEmailImport.run(id).changes;
+        const canImport = firstImport || allowReimport;
+        if (canImport && sameEmail.get(id, content)) {
           db.exec('COMMIT');
           return 'duplicate';
         }
@@ -266,7 +289,7 @@ export function openStorage(directory) {
           existing.date === purchase.date && existing.cents === purchase.cents &&
           existing.store.trim().toLowerCase().replace(/\s+/g, ' ') === purchase.store.toLowerCase().replace(/\s+/g, ' '));
         const metadata = possibleDuplicate ? { ...review, possibleDuplicate: true } : review;
-        const imported = fresh && insertImageOnce.run(id, name, 'message/rfc822', new Date().toISOString(), content, JSON.stringify(metadata)).changes;
+        const imported = canImport && insertImageOnce.run(id, name, 'message/rfc822', new Date().toISOString(), content, JSON.stringify(metadata)).changes;
         const receipt = purchase && !possibleDuplicate && findPendingImage.get(id);
         if (receipt) {
           const record = { ...purchase, addedAt: receipt.createdAt, receiptEmailId: id };

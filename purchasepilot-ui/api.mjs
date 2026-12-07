@@ -540,11 +540,10 @@ export async function handleApi(req, res, storage, path, privacy) {
     }
     if (path === '/api/cards') {
       if (req.method === 'GET') {
-        const expires = privacy?.cardAccessUntil?.();
-        if (!expires) {
+        if (!privacy?.cardsVerified?.()) {
           return json(res, 403, { error: 'Verify with your authenticator to view saved cards.', setupRequired: !privacy?.summaries });
         }
-        return json(res, 200, storage.listCards(), { 'X-Card-Access-Expires': String(expires) });
+        return json(res, 200, storage.listCards());
       }
       if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET, POST' });
       const bytes = await bodyBytes(req, 4096);
@@ -552,7 +551,7 @@ export async function handleApi(req, res, storage, path, privacy) {
       try { input = JSON.parse(bytes.toString('utf8')); }
       catch { throw new ApiError(400, 'Invalid card details.'); }
       const id = storage.addCard(cardProfile(input));
-      if (!privacy?.cardAccessUntil?.()) {
+      if (!privacy?.cardsVerified?.()) {
         res.writeHead(204).end();
         return;
       }
@@ -562,7 +561,7 @@ export async function handleApi(req, res, storage, path, privacy) {
     const cardId = /^\/api\/cards\/([\da-f-]{36})$/u.exec(path)?.[1];
     if (cardId) {
       if (req.method !== 'DELETE') return json(res, 405, { error: 'Method not allowed.' }, { Allow: 'DELETE' });
-      if (!privacy?.cardAccessUntil?.()) throw new ApiError(403, 'Verify with your authenticator to manage saved cards.');
+      if (!privacy?.cardsVerified?.()) throw new ApiError(403, 'Verify with your authenticator to manage saved cards.');
       if (!storage.deleteCard(cardId)) throw new ApiError(404, 'Card not found.');
       res.writeHead(204).end();
       return;
