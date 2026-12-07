@@ -75,10 +75,10 @@ function purchaseFromEmail(fields, storage) {
   };
 }
 
-export function importGmailReceipt(storage, { id, name, bytes, fields, refund }, autoSave) {
+export function importGmailReceipt(storage, { id, name, bytes, fields, refund }, autoSave, options) {
   if (refund) return storage.importRefund(refund).added ? 'refund' : 'duplicate';
   const purchase = autoSave && purchaseFromEmail(fields, storage);
-  return storage.importEmailReceipt(id, name, bytes, receiptReview(fields), purchase);
+  return storage.importEmailReceipt(id, name, bytes, receiptReview(fields), purchase, options);
 }
 
 export function createGmailImport(env = process.env, fetchReceipt = fetch) {

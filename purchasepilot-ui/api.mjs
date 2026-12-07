@@ -380,11 +380,10 @@ export async function handleApi(req, res, storage, path, privacy, { allowScoutPr
       const controller = new AbortController();
       res.once('close', () => controller.abort());
       const serviceUrl = allowScoutProxy && scoutServiceUrl();
-      if (serviceUrl) {
+      const hostedAnswer = serviceUrl ? async () => {
         const { status, result } = await forwardScoutRequest(serviceUrl, path, contentType, bytes, controller.signal);
-        if (!res.destroyed) json(res, status, result);
-        return;
-      }
+        return status === 200 ? result : { status, error: result.error || 'Scout could not complete the request.' };
+      } : undefined;
       let input;
       let files = [];
       try {
@@ -398,7 +397,7 @@ export async function handleApi(req, res, storage, path, privacy, { allowScoutPr
         throw new ApiError(400, 'Invalid assistant request.');
       }
       const clientDate = allowScoutProxy ? undefined : req.headers['x-purchasepilot-date'];
-      const result = await interpretAssistantPrompt(input?.messages, controller.signal, files, input?.recentFiles, clientDate);
+      const result = await interpretAssistantPrompt(input?.messages, controller.signal, files, input?.recentFiles, clientDate, hostedAnswer);
       if (!res.destroyed) {
         if (result.error) json(res, result.status, { error: result.error });
         else json(res, 200, result);
@@ -538,11 +537,10 @@ export async function handleApi(req, res, storage, path, privacy, { allowScoutPr
     }
     if (path === '/api/cards') {
       if (req.method === 'GET') {
-        const expires = privacy?.cardAccessUntil?.();
-        if (!expires) {
+        if (!privacy?.cardsVerified?.()) {
           return json(res, 403, { error: 'Verify with your authenticator to view saved cards.', setupRequired: !privacy?.summaries });
         }
-        return json(res, 200, storage.listCards(), { 'X-Card-Access-Expires': String(expires) });
+        return json(res, 200, storage.listCards());
       }
       if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed.' }, { Allow: 'GET, POST' });
       const bytes = await bodyBytes(req, 4096);
@@ -550,7 +548,7 @@ export async function handleApi(req, res, storage, path, privacy, { allowScoutPr
       try { input = JSON.parse(bytes.toString('utf8')); }
       catch { throw new ApiError(400, 'Invalid card details.'); }
       const id = storage.addCard(cardProfile(input));
-      if (!privacy?.cardAccessUntil?.()) {
+      if (!privacy?.cardsVerified?.()) {
         res.writeHead(204).end();
         return;
       }
@@ -560,7 +558,7 @@ export async function handleApi(req, res, storage, path, privacy, { allowScoutPr
     const cardId = /^\/api\/cards\/([\da-f-]{36})$/u.exec(path)?.[1];
     if (cardId) {
       if (req.method !== 'DELETE') return json(res, 405, { error: 'Method not allowed.' }, { Allow: 'DELETE' });
-      if (!privacy?.cardAccessUntil?.()) throw new ApiError(403, 'Verify with your authenticator to manage saved cards.');
+      if (!privacy?.cardsVerified?.()) throw new ApiError(403, 'Verify with your authenticator to manage saved cards.');
       if (!storage.deleteCard(cardId)) throw new ApiError(404, 'Card not found.');
       res.writeHead(204).end();
       return;

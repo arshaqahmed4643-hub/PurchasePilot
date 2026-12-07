@@ -15,8 +15,8 @@
   controls.className = 'purchasepilot-gmail-control';
   const button = document.createElement('button');
   button.type = 'button';
-  button.title = 'Add to PurchasePilot';
-  button.setAttribute('aria-label', 'Add to PurchasePilot');
+  button.title = 'Add this conversation to PurchasePilot';
+  button.setAttribute('aria-label', button.title);
   const icon = document.createElement('img');
   icon.src = chrome.runtime.getURL('cap-circle.svg');
   icon.alt = '';
@@ -26,6 +26,7 @@
   status.setAttribute('role', 'status');
   controls.append(button, status);
   let current;
+  let importingThread = false;
   let scheduled = false;
   let previousView;
 
@@ -75,7 +76,7 @@
       const subject = [...main.querySelectorAll('h2.hP, h2[tabindex="-1"], h2')].find(visible);
       const menu = findMessageMenu(main);
       const threadRoute = /\/[\w-]{12,}(?:\?|$)/.test(location.hash);
-      if (menu || (subject && threadRoute)) return { subject, menu };
+      if (menu || (subject && threadRoute)) return { main, subject, menu };
     }
   }
 
@@ -84,7 +85,7 @@
     current.status.textContent = text;
     if (clear) {
       clearTimeout(current.timeout);
-      current.button.disabled = false;
+      current.resolve(text.startsWith('Downloaded.'));
       current = undefined;
     }
   }
@@ -99,10 +100,10 @@
       visible(item) && (item.getAttribute('aria-label') || item.innerText).trim() === 'Download message');
   }
 
-  async function download(message, button, status) {
+  async function download(message, button, status, resolve) {
     if (current) return;
     const id = crypto.randomUUID();
-    current = { id, button, status };
+    current = { id, button, status, resolve };
     button.disabled = true;
     status.textContent = 'Preparing message…';
     try {
@@ -124,6 +125,14 @@
         finish(id, 'Gmail didn’t offer a download for this message.');
         return;
       }
+      const link = item.closest('a[download]') || item.querySelector('a[download]');
+      if (link && new URL(link.href).origin === location.origin) {
+        link.target = '_self';
+      } else if (!await chrome.runtime.sendMessage({ action: 'purchasepilot-prepare-popup', id })) {
+        void cancelDownload(id);
+        finish(id, 'Chrome couldn’t allow Gmail’s download window. Check the extension’s permissions and try again.');
+        return;
+      }
       if (!await confirm() && (!await arm() || !await confirm())) {
         void cancelDownload(id);
         finish(id, 'The shortcut is busy. Wait a moment and try again.');
@@ -138,8 +147,6 @@
         void cancelDownload(id);
         finish(id, 'Check Chrome’s downloads and PurchasePilot’s Pending Receipts.');
       }, 20_000);
-      const link = item.closest('a[download]') || item.querySelector('a[download]');
-      if (link && new URL(link.href).origin === location.origin) link.target = '_self';
       item.click();
     } catch {
       void cancelDownload(id);
@@ -147,15 +154,58 @@
     }
   }
 
-  function startDownload() {
-    if (!ownsShortcut()) return;
+  async function startDownload() {
+    if (!ownsShortcut() || importingThread) return;
     const email = openEmail();
     positionButton(true);
     if (!email?.menu) {
       status.textContent = email ? 'PurchasePilot couldn’t find Gmail’s message menu.' : 'Open a Gmail message first.';
       return;
     }
-    void download(email.menu, button, status);
+    const route = location.href;
+    importingThread = button.disabled = true;
+    let completed = 0;
+    try {
+      const expandSelector = '[aria-label="Expand all" i], [data-tooltip="Expand all" i], [title="Expand all" i]';
+      const expand = [...email.main.querySelectorAll(expandSelector)].find(visible);
+      const rows = () => {
+        const nodes = [...email.main.querySelectorAll(messageBody + ', .kv')].filter(visible);
+        return nodes.filter(node => !nodes.some(parent => parent !== node && parent.contains(node)));
+      };
+      const expected = rows().length;
+      if (expand) clickable(expand).click();
+      let menus;
+      for (let attempt = 0; attempt < 60; attempt++) {
+        if (route !== location.href || !ownsShortcut()) return;
+        const messages = rows();
+        const collapsed = messages.filter(row => !findMessageMenu(row))
+          .map(row => row.matches('.kv') ? row : row.querySelector('.kv')).filter(Boolean);
+        if (!expand && collapsed.length && attempt % 10 === 0) {
+          for (const row of collapsed) if (row.isConnected && visible(row)) row.click();
+        }
+        const candidates = messages.map(findMessageMenu);
+        if (!collapsed.length && candidates.length >= Math.max(expected, expand ? 2 : 0) && candidates.every(Boolean) &&
+            (!expand || !expand.matches(expandSelector) || !visible(expand))) {
+          menus = candidates.length ? candidates : [email.menu];
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      if (!menus) {
+        status.textContent = 'Could not open every message. Expand the conversation and try again.';
+        return;
+      }
+      for (const menu of menus) {
+        if (location.href !== route || !menu.isConnected || !ownsShortcut()) break;
+        const delivered = await new Promise(resolve => download(menu, button, status, resolve));
+        if (!delivered) break;
+        completed++;
+      }
+      if (completed === menus.length && completed > 1) status.textContent = `Downloaded all ${completed} messages to PurchasePilot.`;
+      else if (completed < menus.length) status.textContent = `Downloaded ${completed} of ${menus.length}. ` + status.textContent;
+    } finally {
+      importingThread = button.disabled = false;
+    }
   }
 
   button.addEventListener('click', event => {

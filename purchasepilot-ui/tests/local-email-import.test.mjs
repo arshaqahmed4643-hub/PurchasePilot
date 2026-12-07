@@ -78,10 +78,11 @@ test('automatically picks up Chrome email downloads for the selected local accou
   const older = new Date(Date.now() - 5000);
   await utimes(file, older, older);
   let owner;
-  const handle = createLocalEmailImport(data, () => '', {
+  const gmailDemo = {
     downloads, extension: join(data, 'extension'),
     owner: () => owner, enable: ({ id }) => { owner ??= id; return owner === id; },
-  });
+  };
+  let handle = createLocalEmailImport(data, () => '', gmailDemo);
   async function request(operation, id) {
     let response;
     await handle({ method: 'POST' }, {
@@ -150,4 +151,35 @@ test('automatically picks up Chrome email downloads for the selected local accou
   assert.equal(discoverPurchases.length, 1);
   assert.equal(discoverPurchases[0].cents, 124995);
   assert.ok(storage.listImages().some(receipt => receipt.review.possibleDuplicate));
+
+  const secondAlert = Buffer.from(discover.toString().replace('BEST BUY #145', 'HARBOR MARKET'));
+  const thirdAlert = Buffer.from(discover.toString().replace('BEST BUY #145', 'CORNER PHARMACY'));
+  assert.equal((await download('Second alert.eml', secondAlert)).purchases, 1);
+  const secondPurchase = JSON.parse(storage.getPurchases().records).find(purchase => purchase.store === 'HARBOR MARKET');
+  const beforeDeletion = storage.getPurchases();
+  const remaining = JSON.parse(beforeDeletion.records).filter(purchase => purchase.id !== discoverPurchases[0].id);
+  assert.ok(storage.savePurchases(JSON.stringify(remaining), beforeDeletion.etag).etag);
+  assert.equal(storage.getImage(discoverPurchases[0].receiptEmailId), undefined);
+  assert.ok(storage.deleteReceipt(secondPurchase.receiptEmailId));
+  handle = createLocalEmailImport(data, () => '', gmailDemo);
+  await request('scan', 1);
+  const afterDeletion = (await request('scan', 1)).result;
+  assert.equal(afterDeletion.imported, 0);
+  assert.equal(afterDeletion.purchases, 0);
+
+  const thread = [discover, secondAlert, thirdAlert];
+  for (const [index, alert] of thread.entries()) {
+    const path = join(folder, 'Retried conversation (' + index + ').eml');
+    await writeFile(path, alert);
+    await utimes(path, older, older);
+  }
+  await request('scan', 1);
+  const retried = (await request('scan', 1)).result;
+  assert.equal(retried.duplicates, undefined);
+  assert.equal(retried.purchases, 2);
+  assert.equal(retried.imported, 1);
+  assert.equal(retried.possibleDuplicates, 1);
+  assert.deepEqual(retried.reviewIds, [secondPurchase.receiptEmailId]);
+  assert.ok(storage.getImage(discoverPurchases[0].receiptEmailId));
+  assert.ok(storage.listImages().some(receipt => receipt.review.store === 'CORNER PHARMACY'));
 });

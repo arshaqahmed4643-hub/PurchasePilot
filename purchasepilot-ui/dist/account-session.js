@@ -37,12 +37,9 @@ async function verifySensitiveAccess(scope) {
   let needsPassword = false;
   function showPassword(required) {
     document.getElementById('sensitive-password-label').hidden = password.disabled = !required;
-    document.getElementById('sensitive-description').textContent = scope === 'cards'
-      ? (required ? 'Enter your password and a fresh authenticator code to unlock saved cards for one hour.' :
-        'Enter a fresh authenticator code to unlock saved cards for one hour.')
-      : required ? 'Enter your password once to restore code-only verification on this device.'
-        : scope === 'library' ? 'Verification allows viewing and deleting receipts for one hour.'
-          : 'Verification unlocks sensitive actions for 10 minutes.';
+    document.getElementById('sensitive-description').textContent = required
+      ? 'Enter your password and a fresh authenticator code to unlock protected actions.'
+      : 'Enter a fresh authenticator code to unlock protected actions for this session.';
   }
   try {
     const response = await fetchAccountData('/api/account/sensitive-access?scope=' + scope);

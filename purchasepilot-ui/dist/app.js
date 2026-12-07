@@ -10,6 +10,7 @@ import { setupBackup } from './backup.js';
 import { setupAssistant } from './assistant.js';
 import { setupRefunds } from './refunds.js';
 import { prefersReducedMotion, setupSettings } from './settings.js';
+import { setupAutomaticGmail } from './gmail-auto.js';
 import { renderPurchaseNotes, setupPurchaseNotes } from './purchase-notes.js';
 
 const $ = id => document.getElementById(id);
@@ -58,6 +59,8 @@ let saving = false;
 let dismissedAttention = new Set();
 let clearingAttention = false;
 const emailReviewIds = new Set();
+let reviewingEmail;
+let advanceEmailReview = false;
 const returnStatuses = {
   open: 'Not returned',
   pending: 'Returned · Refund pending',
@@ -275,6 +278,7 @@ function eligiblePurchases() {
   if (currentView === 'purchases') {
     const sort = $('purchase-sort').value;
     if (sort === 'purchased-newest') return [...purchases].sort(purchaseSort);
+    if (sort === 'purchased-oldest') return [...purchases].sort((a, b) => purchaseSort(b, a));
     if (sort === 'total-highest') return [...purchases].sort((a, b) => b.cents - a.cents || purchaseSort(a, b));
     if (sort === 'total-lowest') return [...purchases].sort((a, b) => a.cents - b.cents || purchaseSort(a, b));
     const direction = sort === 'added-oldest' ? 1 : -1;
@@ -304,6 +308,47 @@ function eligiblePurchases() {
   return [...purchases].sort(purchaseSort);
 }
 
+function purchaseHistoryFilter() {
+  const period = $('purchase-period').value;
+  const added = $('date-field').value === 'addedAt';
+  const type = $('purchase-photo-filter').value;
+  const minimum = Math.round($('price-from').valueAsNumber * 100);
+  const maximum = Math.round($('price-through').valueAsNumber * 100);
+  let from = '', through = '', prefix = '';
+  const day = today();
+  const start = new Date(day + 'T12:00:00');
+  if (period === 'week') {
+    start.setDate(start.getDate() - 6);
+    from = localDate(start);
+    through = day;
+  } else if (period === 'current') prefix = day.slice(0, 7);
+  else if (period === 'previous') {
+    start.setDate(0);
+    prefix = localDate(start).slice(0, 7);
+  } else if (period === 'range') {
+    from = $('purchase-from').value;
+    through = $('purchase-through').value;
+  } else if (period) prefix = $(`purchase-added-${period}`).value;
+  const error = from && through && from > through ? 'Choose an end date on or after the start date.'
+    : minimum > maximum ? 'Choose a maximum total at least as high as the minimum.' : '';
+  $('filter-error').textContent = error;
+  $('filter-error').hidden = !error;
+  return p => {
+    if (p.cents < minimum || p.cents > maximum) return false;
+    const date = added ? (p.addedAt ? localDate(new Date(p.addedAt)) : '') : p.date;
+    if ((prefix && !date.startsWith(prefix)) || (from && date < from) || (through && (!date || date > through))) return false;
+    const image = Boolean(p.receiptImageId && p.receiptFileType !== 'application/pdf');
+    switch (type) {
+      case 'with': return image;
+      case 'without': return !image;
+      case 'pdf': return Boolean(p.receiptImageId && p.receiptFileType === 'application/pdf');
+      case 'email': return Boolean(p.receiptEmailId);
+      case 'none': return !p.receiptEmailId && !p.receiptImageId;
+      default: return true;
+    }
+  };
+}
+
 function renderTable() {
   const rows = $('purchase-rows');
   rows.replaceChildren();
@@ -314,14 +359,12 @@ function renderTable() {
   const eligible = eligiblePurchases();
   const query = $('purchase-search').value.trim().toLowerCase();
   const category = $('category-filter').value;
-  const period = $('purchase-period').value;
-  const dateFilter = isPurchases && period ? $(`purchase-added-${period}`).value : '';
-  const photoFilter = isPurchases ? $('purchase-photo-filter').value : '';
+  const matchesHistory = isPurchases ? purchaseHistoryFilter() : null;
   const visible = currentView === 'overview' ? eligible.slice(0, Number(settings.values.recentPurchaseCount)) : eligible.filter(p =>
     (!query || `${p.item} ${p.store}`.toLowerCase().includes(query)) &&
     (!category || p.category === category) &&
-    (!dateFilter || (p.addedAt && localDate(new Date(p.addedAt)).slice(0, { day: 10, month: 7, year: 4 }[period]) === dateFilter)) &&
-    (!photoFilter || Boolean(p.receiptImageId && p.receiptFileType !== 'application/pdf') === (photoFilter === 'with')));
+    (!matchesHistory || matchesHistory(p)));
+  if (isPurchases) $('filtered-amount').textContent = money(visible.reduce((sum, p) => sum + p.cents, 0));
   const totalLabel = eligible.length === 1 ? 'purchase' : 'purchases';
   const count = isPurchases && visible.length !== eligible.length ? `${visible.length} of ${eligible.length}` : eligible.length;
   $('purchase-total').textContent = eligible.length ? `${count} ${totalLabel}` : '';
@@ -332,7 +375,16 @@ function renderTable() {
   const hasRecords = (isTrackingView ? eligible.length : purchases.length) > 0;
   $('no-matches').hidden = !hasRecords || visible.length !== 0;
   $('purchase-filters').hidden = currentView === 'overview' || !hasRecords;
-  $('purchase-history-filters').hidden = !isPurchases;
+  const toggle = $('toggle-history-filters');
+  toggle.hidden = !isPurchases;
+  $('purchase-history-filters').hidden = !isPurchases || toggle.getAttribute('aria-expanded') !== 'true';
+  $('history-subtotal').hidden = !isPurchases;
+  const active = ['purchase-period', 'purchase-photo-filter', 'price-from', 'price-through'].filter(id => $(id).value).length;
+  toggle.textContent = (toggle.getAttribute('aria-expanded') === 'true' ? 'Hide filters' : 'More filters') + (active ? ' (' + active + ')' : '');
+  const itemHeading = $('purchase-item-heading');
+  const storeHeading = $('purchase-store-heading');
+  if (isPurchases && storeHeading.nextElementSibling !== itemHeading) itemHeading.before(storeHeading);
+  if (!isPurchases && itemHeading.nextElementSibling !== storeHeading) storeHeading.before(itemHeading);
   $('edit-history').hidden = !isPurchases;
   $('edit-history').disabled = purchases.length === 0;
   if (!isPurchases || !purchases.length) editingHistory = false;
@@ -393,7 +445,6 @@ function renderTable() {
     const actionCell = make('td', isPurchases || isTrackingView ? 'row-action purchase-row-actions' : 'row-action');
     const action = make('button', 'link-button', isReturns ? 'Manage' : 'View');
     action.type = 'button'; action.dataset.open = p.id;
-    if (action.textContent === 'View' && (p.receiptImageId || p.receiptEmailId)) action.dataset.showReceipt = '';
     action.setAttribute('aria-label', `${action.textContent} ${label}`);
     actionCell.append(action);
     if (isPurchases) {
@@ -415,7 +466,9 @@ function renderTable() {
       receipt.setAttribute('aria-label', `View receipt for ${p.item}`);
       actionCell.append(receipt);
     }
-    tr.append(itemCell, store, date, amount, actionCell);
+    if (isPurchases) tr.append(store, itemCell);
+    else tr.append(itemCell, store);
+    tr.append(date, amount, actionCell);
     if (editingHistory) {
       const check = make('input');
       check.type = 'checkbox';
@@ -603,7 +656,7 @@ function receiptAttention(item) {
     key: 'receipt:' + item.id,
     label,
     meta: [hasDetails || item.name ? kind : '', timing, item.review?.possibleDuplicate && 'Possible duplicate'].filter(Boolean).join(' · '),
-    open: () => receiptLibrary.openReceipt(item.id),
+    open: () => emailReviewIds.has(item.id) ? reviewNextEmail(item.id) : receiptLibrary.openReceipt(item.id),
   };
 }
 
@@ -623,7 +676,8 @@ function renderAttention() {
   if (receipts) {
     const pendingEmails = new Set(receipts.filter(item => item.type === 'message/rfc822' && !receiptIds.has(item.id) &&
       !dismissedAttention.has('receipt:' + item.id)).map(item => item.id));
-    for (const id of emailReviewIds) if (!pendingEmails.has(id)) emailReviewIds.delete(id);
+    emailReviewIds.clear();
+    for (const id of pendingEmails) emailReviewIds.add(id);
   }
   const count = emailReviewIds.size;
   $('email-import-notice').hidden = !count;
@@ -677,6 +731,25 @@ function render() {
   refunds.render();
   budgets.render();
   renderStats(); renderTable(); renderCategories(); renderSpendingTrend(); renderReminders(); renderAttention(); coverage.render();
+}
+
+function watchLocalDay() {
+  let renderedDay = today();
+  let timer;
+  function checkDay() {
+    clearTimeout(timer);
+    const nextDay = new Date();
+    const currentDay = localDate(nextDay);
+    if (currentDay !== renderedDay) {
+      renderedDay = currentDay;
+      render();
+    }
+    nextDay.setHours(24, 0, 0, 0);
+    timer = setTimeout(checkDay, Math.max(1, nextDay.getTime() - Date.now()));
+  }
+  window.addEventListener('focus', checkDay);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDay(); });
+  checkDay();
 }
 
 function addOverviewHelp() {
@@ -877,7 +950,7 @@ async function openForm(p = null, image = null, fields = null, draft = null) {
     emailDateLabel(receiptDateFallback.source).toLowerCase() + '.';
   const photoDetails = $('receipt-form-photo');
   const photo = $('receipt-form-photo-image');
-  photoDetails.hidden = !receiptImageId && !receiptEmailId;
+  photoDetails.hidden = Boolean(p) || (!receiptImageId && !receiptEmailId);
   photoDetails.open = Boolean((fields || pdf) && !photoDetails.hidden);
   photoDetails.querySelector('summary').textContent = receiptEmailId ? 'Original email' : pdf ? 'Original PDF' : 'Original receipt';
   photo.hidden = !receiptImageId || pdf;
@@ -890,16 +963,16 @@ async function openForm(p = null, image = null, fields = null, draft = null) {
   download.download = pdf ? 'receipt.pdf' : 'confirmation.eml';
   if (receiptUploadUrl) URL.revokeObjectURL(receiptUploadUrl);
   receiptUploadUrl = image?.localFile ? URL.createObjectURL(image.localFile) : undefined;
-  if (documentId) download.href = receiptUploadUrl || receiptImageUrl(documentId);
+  if (!photoDetails.hidden && documentId) download.href = receiptUploadUrl || receiptImageUrl(documentId);
   else download.removeAttribute('href');
   receiptDialog.classList.toggle('receipt-edit', Boolean(p));
   receiptDialog.classList.toggle('receipt-review', !p && photoDetails.open);
-  receiptDialog.classList.toggle('receipt-pdf-review', pdf);
+  receiptDialog.classList.toggle('receipt-pdf-review', !photoDetails.hidden && pdf);
   const pdfPreview = $('receipt-pdf-preview');
   pdfPreview.hidden = !pdf;
   pdfPreview.replaceChildren();
-  if (pdf) pdfPreview.append(receiptPdfPreview(receiptImageId, receiptUploadUrl, Boolean(image)));
-  if (!photo.hidden) photo.src = receiptUploadUrl || receiptImageUrl(receiptImageId);
+  if (!photoDetails.hidden && pdf) pdfPreview.append(receiptPdfPreview(receiptImageId, receiptUploadUrl, Boolean(image)));
+  if (!photoDetails.hidden && !photo.hidden) photo.src = receiptUploadUrl || receiptImageUrl(receiptImageId);
   else photo.removeAttribute('src');
   $('dialog-title').textContent = p ? 'Edit Receipt' : fields || pdf ? 'Review Receipt' : 'Add Receipt Manually';
   $('save-button').textContent = p ? 'Save Changes' : 'Save Receipt';
@@ -960,6 +1033,7 @@ async function saveForm(event) {
     $('form-error').hidden = false;
     return;
   }
+  advanceEmailReview = Boolean(reviewingEmail && reviewedUploadId === reviewingEmail);
   closeForm(); detailDialog.close(); render();
   void receiptLibrary.refresh().catch(() => {});
   showNotice(wasEditing ? 'Receipt updated successfully.' : 'Receipt added successfully.');
@@ -1041,15 +1115,73 @@ function renderLinkedCoverage(host = $('detail-linked-coverage'), purchaseId = h
   }
 }
 
+function purchaseReceiptPreview(id, type) {
+  const label = { email: 'email receipt', pdf: 'receipt PDF', photo: 'receipt photo' }[type];
+  const preview = make('details', 'purchase-receipt-preview');
+  const summary = make('summary', '', 'Preview ' + label);
+  const content = make('div', 'receipt-form-preview');
+  const status = make('p', 'muted-text');
+  status.setAttribute('role', 'status');
+  status.hidden = true;
+  const original = make('a', 'button secondary', 'Download original ' + (type === 'photo' ? 'photo' : type === 'pdf' ? 'PDF' : 'email'));
+  original.href = receiptImageUrl(id);
+  original.download = { email: 'confirmation.eml', pdf: 'receipt.pdf', photo: '' }[type];
+  original.addEventListener('click', event => downloadSensitive(event, 'library'));
+  preview.append(summary, content, status, original);
+  let loading = false;
+  preview.addEventListener('toggle', async () => {
+    const isActive = () => preview.open && preview.closest('dialog[open]');
+    if (!isActive() || loading || content.childElementCount) return;
+    loading = true;
+    try {
+      if (!await requireSensitiveAccess('library')) {
+        if (isActive()) preview.open = false;
+        return;
+      }
+      if (!isActive()) return;
+      status.hidden = false;
+      status.textContent = 'Loading receipt…';
+      if (type === 'email') {
+        const response = await fetchAccountData('/api/receipts/' + encodeURIComponent(id) + '/email');
+        if (!response.ok) throw new Error();
+        const { preview: text } = await response.json();
+        if (!text) throw new Error();
+        if (isActive()) content.append(make('pre', 'purchase-email-preview', text));
+      } else if (type === 'pdf') {
+        content.append(receiptPdfPreview(id, undefined, true));
+      } else {
+        const photo = make('img', 'receipt-photo');
+        photo.alt = 'Original receipt photo';
+        photo.addEventListener('error', () => {
+          photo.remove();
+          status.textContent = 'Could not load the receipt preview.';
+          status.hidden = false;
+        }, { once: true });
+        photo.src = receiptImageUrl(id);
+        content.append(photo);
+      }
+      status.hidden = true;
+    } catch {
+      status.textContent = 'Could not load the receipt preview.';
+      status.hidden = false;
+    } finally {
+      loading = false;
+    }
+  });
+  return preview;
+}
+
 async function openDetail(id, showReceipt = false, fromLibrary = false) {
   const purchase = purchases.find(item => item.id === id);
   if (!purchase) return;
   const p = await privatePurchase(purchase);
   if (!p || detailDialog.open) return;
   const pdf = p.receiptFileType === 'application/pdf';
-  const previewVerified = showReceipt && pdf && await requireSensitiveAccess('library');
-  if (detailDialog.open) return;
-  detailDialog.classList.toggle('receipt-detail', showReceipt);
+  const previews = [
+    p.receiptEmailId && purchaseReceiptPreview(p.receiptEmailId, 'email'),
+    p.receiptImageId && purchaseReceiptPreview(p.receiptImageId, pdf ? 'pdf' : 'photo'),
+  ].filter(Boolean);
+  detailDialog.classList.toggle('receipt-detail', Boolean(previews.length));
   const host = $('detail-content'); host.replaceChildren();
   const header = make('div', 'dialog-heading detail-header');
   const title = make('h2', '', purchaseLabel(p)); title.id = 'detail-title';
@@ -1073,41 +1205,27 @@ async function openDetail(id, showReceipt = false, fromLibrary = false) {
   const notes = make('div', 'detail-field full');
   notes.append(make('small', '', 'Notes'), renderPurchaseNotes(p.notes));
   fields.append(detailField('Total', money(p.cents)), detailField('Purchase date', date), detailField('Category', p.category), detailField('Payment method', p.payment), detailField('Return deadline', p.returnBy ? dateLabel(p.returnBy, true) : ''), detailField('Warranty expiration', p.warrantyEnd ? dateLabel(p.warrantyEnd, true) : ''), notes);
-  body.append(make('p', 'detail-store', p.store), fields, returnStatusForm(p));
-  const documentId = p.receiptEmailId || (pdf && p.receiptImageId);
+  body.append(make('p', 'detail-store', p.store), ...previews, fields, returnStatusForm(p));
   const documentActions = make('div', 'receipt-library-actions');
   const addCoverage = make('button', 'button secondary', 'Link warranty or protection plan');
   addCoverage.type = 'button';
   addCoverage.addEventListener('click', () => coverage.openForPurchase(p.id));
   documentActions.append(addCoverage);
-  if (documentId) {
-    const original = make('a', 'button secondary', pdf ? 'Download original PDF' : 'Download original email');
-    original.href = receiptImageUrl(documentId);
-    original.download = pdf ? 'receipt.pdf' : 'confirmation.eml';
-    original.addEventListener('click', event => downloadSensitive(event, 'library'));
-    documentActions.append(original);
-  }
   body.append(documentActions);
   const linkedCoverage = make('div', 'receipt-library-actions');
   linkedCoverage.id = 'detail-linked-coverage';
   linkedCoverage.dataset.purchaseId = p.id;
   body.append(linkedCoverage);
-  if (pdf) body.append(receiptPdfPreview(p.receiptImageId, undefined, previewVerified));
   const linkedPolicies = policies.linkedDocuments(p);
   if (linkedPolicies) body.append(linkedPolicies);
-  if (p.receiptImageId && !pdf) {
-    const photo = make('img', 'receipt-photo');
-    photo.src = receiptImageUrl(p.receiptImageId);
-    photo.alt = 'Original receipt photo';
-    body.append(photo);
-  }
   const actions = make('div', 'detail-actions');
   const edit = make('button', 'button primary', 'Edit'); edit.type = 'button'; edit.addEventListener('click', () => { if (!saving) { detailDialog.close(); openForm(p); } });
-  const remove = make('button', 'button danger', 'Delete'); remove.type = 'button'; remove.addEventListener('click', () => { if (!saving) deletePurchase(p, showReceipt, fromLibrary); });
+  const remove = make('button', 'button danger', 'Delete'); remove.type = 'button'; remove.addEventListener('click', () => { if (!saving) deletePurchase(p, previews.some(preview => preview.open), fromLibrary); });
   actions.append(remove, edit);
   host.append(header, body, actions);
   renderLinkedCoverage();
   detailDialog.showModal();
+  if (showReceipt && previews.length) previews[0].open = true;
   detailDialog.scrollTop = 0;
   (fromLibrary ? back : close).focus({ preventScroll: true });
 }
@@ -1158,6 +1276,7 @@ function deletePurchase(p, showReceipt = false, fromLibrary = false) {
 
 function updatePurchasePeriod() {
   const period = $('purchase-period').value;
+  $('range-from').hidden = $('range-through').hidden = period !== 'range';
   for (const option of ['day', 'month', 'year']) {
     $(`purchase-added-${option}`).hidden = option !== period;
   }
@@ -1318,6 +1437,7 @@ $('delete-reviewed-upload').addEventListener('click', async event => {
     deletingReviewedUpload = button.disabled = saveButton.disabled = false;
   }
   if (deleted) {
+    advanceEmailReview = id === reviewingEmail;
     closeForm();
     showNotice('Receipt upload deleted.');
   }
@@ -1373,15 +1493,17 @@ for (const card of document.querySelectorAll('[data-dashboard-summary]')) {
   card.addEventListener('click', () => openDashboardSummary(card.dataset.dashboardSummary));
 }
 $('category-filter').addEventListener('change', renderTable);
-$('purchase-sort').addEventListener('change', renderTable);
-$('purchase-period').addEventListener('change', updatePurchasePeriod);
-$('purchase-photo-filter').addEventListener('change', renderTable);
-for (const period of ['day', 'month', 'year']) {
-  $(`purchase-added-${period}`).addEventListener('input', renderTable);
-}
+$('toggle-history-filters').addEventListener('click', event => {
+  const toggle = event.currentTarget;
+  toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+  renderTable();
+});
+$('purchase-history-filters').addEventListener('input', updatePurchasePeriod);
 $('reset-purchase-filters').addEventListener('click', () => {
   for (const id of ['purchase-search', 'category-filter', 'purchase-period', 'purchase-photo-filter',
-    'purchase-added-day', 'purchase-added-month', 'purchase-added-year']) $(id).value = '';
+    'purchase-added-day', 'purchase-added-month', 'purchase-added-year', 'purchase-from', 'purchase-through',
+    'price-from', 'price-through']) $(id).value = '';
+  $('date-field').value = 'date';
   updatePurchasePeriod();
 });
 document.addEventListener('click', event => {
@@ -1395,6 +1517,7 @@ window.addEventListener('hashchange', () => {
 receiptDialog.addEventListener('close', () => {
   editingId = null;
   reviewedUploadId = undefined;
+  reviewingEmail = undefined;
   if (receiptUploadUrl) {
     URL.revokeObjectURL(receiptUploadUrl);
     receiptUploadUrl = undefined;
@@ -1403,13 +1526,34 @@ receiptDialog.addEventListener('close', () => {
   $('receipt-pdf-preview').replaceChildren();
   $('email-download').removeAttribute('href');
   $('email-preview').textContent = '';
+  if (advanceEmailReview) {
+    advanceEmailReview = false;
+    void receiptLibrary.refresh().then(() => reviewNextEmail()).catch(() => {});
+  }
 });
 receiptDialog.addEventListener('cancel', event => { if (saving || deletingReviewedUpload) event.preventDefault(); });
 detailDialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+detailDialog.addEventListener('close', () => {
+  if (!detailDialog.open) {
+    for (const preview of detailDialog.querySelectorAll('.purchase-receipt-preview')) preview.remove();
+  }
+});
 
 const gmailForm = $('gmail-connect-form');
 const gmailStatus = $('gmail-settings-status');
 const gmailDisconnect = $('gmail-disconnect');
+const loadAutomaticGmail = setupAutomaticGmail(async result => {
+  if (result.purchases) {
+    await load(false);
+    render();
+  }
+  if (result.reviewIds?.length) await announceEmailReview();
+  const messages = [];
+  if (result.purchases) messages.push(result.purchases === 1 ? 'One purchase saved from Gmail.' : result.purchases + ' purchases saved from Gmail.');
+  if (result.reviewIds?.length) messages.push(result.reviewIds.length === 1 ? 'One email needs review.' : result.reviewIds.length + ' emails need review.');
+  if (messages.length) showNotice(messages.join(' '));
+  return messages.join(' ');
+}, () => saving);
 let gmailSyncTimer;
 let syncingGmail = false;
 
@@ -1480,7 +1624,7 @@ async function syncLocalEmails() {
       if (result.duplicates) messages.push(result.duplicates === 1 ? 'Skipped a duplicate email. PurchasePilot already received it.' :
         `Skipped ${result.duplicates} duplicate emails.`);
       if (result.possibleDuplicates) messages.push('Check Pending Receipts for possible duplicate purchases.');
-      if (result.imported) await announceEmailReview(result.reviewIds);
+      if (result.imported) await announceEmailReview();
       const otherPending = result.imported - (result.possibleDuplicates || 0);
       localEmailMessage([...messages, ...(otherPending ? [otherPending === 1 ?
         'One email needs review.' : otherPending + ' emails need review.'] : [])].join(' '));
@@ -1554,12 +1698,16 @@ gmailDisconnect.addEventListener('click', async () => {
 
 $('email-review-link').addEventListener('click', event => {
   event.preventDefault();
-  void receiptLibrary.reviewEmails([...emailReviewIds]);
+  void reviewNextEmail();
 });
 
-async function announceEmailReview(ids = []) {
+async function reviewNextEmail(id = emailReviewIds.values().next().value) {
+  reviewingEmail = id;
+  if (reviewingEmail) await receiptLibrary.reviewEmails([reviewingEmail]);
+}
+
+async function announceEmailReview() {
   await receiptLibrary.refresh().catch(() => {});
-  for (const id of ids) emailReviewIds.add(id);
   renderAttention();
 }
 
@@ -1586,7 +1734,7 @@ async function syncGmailReceipts() {
       if (result.refunds) messages.push(result.refunds === 1 ? 'Refund email imported from Gmail.' : `${result.refunds} refund emails imported from Gmail.`);
     }
     if (result.imported) {
-      await announceEmailReview(result.reviewIds);
+      await announceEmailReview();
     }
     if (result.possibleDuplicates) messages.push('Check Pending Receipts for possible duplicate purchases.');
     if (messages.length) showNotice(messages.join(' '));
@@ -1611,7 +1759,9 @@ try {
     render();
     setView(location.hash.slice(1) || settings.values.startupView);
     $('app-shell').hidden = false;
+    watchLocalDay();
     void requestGmailConnection().catch(() => { gmailStatus.textContent = 'Could not load the Gmail connection.'; });
+    void loadAutomaticGmail();
     void syncGmailReceipts();
     void syncLocalEmails();
   }

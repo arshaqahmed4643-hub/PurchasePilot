@@ -117,8 +117,8 @@ export async function readEmail(bytes, mail = undefined) {
   const sender = forward ? forward.sender : mail.from;
   const subject = forward?.subject || mail.subject || '';
   const attachments = mail.attachments.map(a => a.filename || a.mimeType);
-  const preview = evidence =>
-    [mail.subject, mail.from?.address, evidence, body, attachments.length && 'Attachments: ' + attachments.join(', ')].filter(Boolean).join('\n\n');
+  const preview = (evidence, content = body) =>
+    [mail.subject, mail.from?.address, evidence, content, attachments.length && 'Attachments: ' + attachments.join(', ')].filter(Boolean).join('\n\n');
   const payment = paymentEmailFields(sender, subject, ...alertSources);
   if (payment) {
     const { evidence, hasDate, ...fields } = payment;
@@ -128,7 +128,7 @@ export async function readEmail(bytes, mail = undefined) {
   const cardAlert = cardAlertFields(sender, subject, ...alertSources);
   if (cardAlert) {
     const { evidence, ...fields } = cardAlert;
-    return { ...fields, cardAlert: true, preview: preview(evidence) };
+    return { ...fields, cardAlert: true, preview: preview(evidence, htmlText || body) };
   }
   const embedded = mail.attachments.filter(a => ['image/jpeg','image/png','image/webp'].includes(a.mimeType))
     .sort((a,b) => b.content.byteLength - a.content.byteLength)[0];

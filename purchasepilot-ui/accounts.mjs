@@ -19,9 +19,7 @@ const rememberedCookie = token => `${cookieName}=${token}; ${cookieOptions}; Max
 const anonymousSalt = randomBytes(16);
 const anonymousHash = randomBytes(64);
 const mfaLifetime = 5 * 60 * 1000;
-const sensitiveLifetime = 10 * 60 * 1000;
-const libraryLifetime = 60 * 60 * 1000;
-const cardViewLifetime = 60 * 60 * 1000;
+const verificationResumeLifetime = 60 * 60 * 1000;
 const mfaAttemptLimit = 5;
 
 function sessionToken(req) {
@@ -93,6 +91,10 @@ export function openAccounts(dataDir, deviceStorage) {
       expires INTEGER NOT NULL,
       device_secret BLOB
     );
+    CREATE TABLE IF NOT EXISTS closed_session_verifications (
+      digest TEXT PRIMARY KEY,
+      expires INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS accounts (
       id INTEGER PRIMARY KEY,
       username TEXT NOT NULL UNIQUE,
@@ -146,16 +148,39 @@ export function openAccounts(dataDir, deviceStorage) {
   const challenges = new Map();
   const enrollments = new Map();
   const freshVerifications = new Map();
-  const cardVerifications = new Map();
+  const resumeVerifications = new Map(db.prepare('DELETE FROM closed_session_verifications RETURNING digest, expires')
+    .all().filter(row => row.expires > Date.now()).map(row => [row.digest, row.expires]));
   const stores = new Map();
   let activePasswordChecks = 0;
+  let verificationSaved = false;
+
+  function saveVerificationForShutdown() {
+    if (verificationSaved) return;
+    const now = Date.now();
+    const save = db.prepare(`INSERT INTO closed_session_verifications (digest, expires)
+      SELECT digest, MIN(expires, ?) FROM remembered_sessions WHERE digest = ? AND expires > ?`);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const [digest, expires] of resumeVerifications) {
+        if (expires > now) save.run(expires, digest, now);
+      }
+      for (const digest of freshVerifications.keys()) save.run(now + verificationResumeLifetime, digest, now);
+      db.exec('COMMIT');
+      verificationSaved = true;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
 
   function clearExpiredSessions() {
     const now = Date.now();
     for (const [token, session] of sessions) {
       if (session.expires <= now) {
         sessions.delete(token);
-        sessionSecrets.delete(tokenDigest(token));
+        const digest = tokenDigest(token);
+        sessionSecrets.delete(digest);
+        freshVerifications.delete(digest);
       }
     }
   }
@@ -175,12 +200,10 @@ export function openAccounts(dataDir, deviceStorage) {
   function revokeOtherSignIns(req, account) {
     for (const session of db.prepare('DELETE FROM remembered_sessions WHERE account_id = ? RETURNING digest').all(account.id)) {
       sessionSecrets.delete(session.digest);
+      resumeVerifications.delete(session.digest);
     }
-    for (const [token, verification] of freshVerifications) {
-      if (verification.accountId === account.id) freshVerifications.delete(token);
-    }
-    for (const [token, verification] of cardVerifications) {
-      if (verification.accountId === account.id) cardVerifications.delete(token);
+    for (const [digest, accountId] of freshVerifications) {
+      if (accountId === account.id) freshVerifications.delete(digest);
     }
     for (const [token, session] of sessions) {
       if (session.id === account.id) {
@@ -285,6 +308,7 @@ export function openAccounts(dataDir, deviceStorage) {
     if (session) {
       sessions.delete(token);
       sessionSecrets.delete(tokenDigest(token));
+      freshVerifications.delete(tokenDigest(token));
     }
     if (token) return db.prepare(`SELECT a.id, a.username, r.device_secret FROM remembered_sessions r
       JOIN accounts a ON a.id = r.account_id WHERE digest = ? AND expires > ?`).get(tokenDigest(token), Date.now());
@@ -300,11 +324,13 @@ export function openAccounts(dataDir, deviceStorage) {
 
   function forgetSession(req) {
     const token = sessionToken(req);
+    if (!token) return;
+    const digest = tokenDigest(token);
     sessions.delete(token);
-    if (token) sessionSecrets.delete(tokenDigest(token));
-    freshVerifications.delete(token);
-    cardVerifications.delete(token);
-    if (token) db.prepare('DELETE FROM remembered_sessions WHERE digest = ?').run(tokenDigest(token));
+    sessionSecrets.delete(digest);
+    freshVerifications.delete(digest);
+    resumeVerifications.delete(digest);
+    db.prepare('DELETE FROM remembered_sessions WHERE digest = ?').run(digest);
   }
 
   async function startSession(req, res, account, { remembered = false, mfa, details } = {}) {
@@ -328,7 +354,6 @@ export function openAccounts(dataDir, deviceStorage) {
     forgetSession(req);
     if (mfa) {
       if (!protectedSecret) sessionSecrets.set(digest, mfa.secret);
-      grantVerification(token, account.id);
     }
     if (remembered) {
       for (const expired of db.prepare('DELETE FROM remembered_sessions WHERE expires <= ? RETURNING digest').all(Date.now())) {
@@ -359,26 +384,17 @@ export function openAccounts(dataDir, deviceStorage) {
     }
   }
 
-  function grantVerification(token, accountId) {
-    const previous = freshVerifications.get(token);
-    const libraryOpen = previous?.accountId === accountId && previous.expires > Date.now() && previous.libraryOpen;
-    remember(freshVerifications, token, {
-      accountId, libraryOpen, sensitiveUntil: Date.now() + sensitiveLifetime,
-    }, libraryLifetime);
-  }
-
-  function cardAccessUntil(req, account) {
-    const verification = cardVerifications.get(sessionToken(req));
-    return verification?.accountId === account.id && verification.expires > Date.now() && hasMfa(account)
-      ? verification.expires : 0;
-  }
-
   function sensitiveAccess(req, account, scope = 'sensitive') {
-    if (scope === 'cards') return cardAccessUntil(req, account) > 0;
-    if (!hasMfa(account)) return true;
-    const verification = freshVerifications.get(sessionToken(req));
-    return verification?.accountId === account.id &&
-      (scope === 'library' ? verification.expires : verification.sensitiveUntil) > Date.now();
+    if (!hasMfa(account)) return scope !== 'cards';
+    const token = sessionToken(req);
+    if (!token) return false;
+    const digest = tokenDigest(token);
+    const resumeUntil = resumeVerifications.get(digest);
+    if (resumeUntil !== undefined) {
+      resumeVerifications.delete(digest);
+      if (resumeUntil > Date.now()) freshVerifications.set(digest, account.id);
+    }
+    return freshVerifications.get(digest) === account.id;
   }
 
   function hasMfa(account) {
@@ -418,6 +434,7 @@ export function openAccounts(dataDir, deviceStorage) {
         headers['Set-Cookie'] = rememberedCookie(token);
       }
       const mfaEnabled = hasMfa(account);
+      if (mfaEnabled) sensitiveAccess(req, account);
       json(res, 200, { username: account.username, email: mfaEnabled ? null : profile.get(account.id).email,
         importLegacy: account.id === 1, mfaEnabled }, headers);
       return;
@@ -442,34 +459,13 @@ export function openAccounts(dataDir, deviceStorage) {
     }
     const management = ['/api/account/mfa/setup', '/api/account/mfa/enable', '/api/account/mfa/disable'].includes(path);
     if (req.method !== 'POST' || (!management &&
-        !['/api/account/login', '/api/account/register', '/api/account/email', '/api/account/mfa/verify', '/api/account/sensitive-access', '/api/account/library-activity'].includes(path))) {
+        !['/api/account/login', '/api/account/register', '/api/account/email', '/api/account/mfa/verify', '/api/account/sensitive-access'].includes(path))) {
       json(res, 404, { error: 'Not found.' });
       return;
     }
 
     try {
       const data = await readAccountForm(req);
-      if (path === '/api/account/library-activity') {
-        const account = current(req);
-        if (!account || req.headers['x-purchasepilot-account'] !== account.username) {
-          throw new ApiError(401, 'Sign in to continue.');
-        }
-        const token = sessionToken(req);
-        const verification = freshVerifications.get(token);
-        const browsing = verification?.libraryOpen === true;
-        if (!['open', 'active', 'close'].includes(data.action)) throw new ApiError(400, 'Invalid library action.');
-        if (hasMfa(account)) {
-          if (!sensitiveAccess(req, account, 'library') || (data.action === 'active' && !browsing)) {
-            throw new ApiError(403, 'Verify your identity to open the Receipt Library.');
-          }
-          if (data.action !== 'close' || browsing) {
-            const libraryOpen = data.action !== 'close';
-            remember(freshVerifications, token, { ...verification, libraryOpen }, libraryLifetime);
-          }
-        }
-        json(res, 200, {});
-        return;
-      }
       if (path === '/api/account/mfa/verify') {
         const challenge = challenges.get(data.challenge);
         if (!challenge || challenge.expires <= Date.now()) throw new ApiError(410, 'The sign-in step expired. Sign in again.');
@@ -534,11 +530,8 @@ export function openAccounts(dataDir, deviceStorage) {
               .run(encrypted, digest, account.id);
           } else sessionSecrets.set(digest, secret);
         }
-        if (data.scope === 'cards') {
-          remember(cardVerifications, token, { accountId: account.id }, cardViewLifetime);
-        } else {
-          grantVerification(token, account.id);
-        }
+        resumeVerifications.delete(digest);
+        freshVerifications.set(digest, account.id);
         json(res, 200, { allowed: true });
         return;
       }
@@ -602,7 +595,7 @@ export function openAccounts(dataDir, deviceStorage) {
     auth,
     current,
     sensitiveAccess,
-    cardAccessUntil,
+    saveVerificationForShutdown,
     hasMfa,
     storageFor,
     gmailDemoOwner() { return readGmailDemoOwner.get()?.account_id; },
@@ -611,6 +604,7 @@ export function openAccounts(dataDir, deviceStorage) {
       return readGmailDemoOwner.get().account_id === account.id;
     },
     close() {
+      saveVerificationForShutdown();
       sessions.clear();
       challenges.clear();
       enrollments.clear();

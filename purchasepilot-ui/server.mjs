@@ -9,6 +9,7 @@ import { BackupError, backupLimit } from './backup.mjs';
 import { openAccounts } from './accounts.mjs';
 import { createPhoneScanner } from './phone-scanner.mjs';
 import { setupGmailConnection } from './gmail-connection.mjs';
+import { gmailAutoCallback, setupGmailAuto } from './gmail-auto.mjs';
 import { createLocalEmailImport } from './local-email-import.mjs';
 
 const root = resolve(fileURLToPath(new URL('./dist/', import.meta.url)));
@@ -42,10 +43,11 @@ function staticFile(pathname) {
   return target.startsWith(root + sep) ? target : null;
 }
 
-export async function startServer({ port = Number(process.env.PORT || 4173), dataDir = process.env.PURCHASEPILOT_DATA_DIR || defaultDataDirectory, deviceStorage, openEmailFolder, gmailDemo } = {}) {
+export async function startServer({ port = Number(process.env.PORT || 4173), dataDir = process.env.PURCHASEPILOT_DATA_DIR || defaultDataDirectory, deviceStorage, openEmailFolder, gmailDemo, gmailAuto } = {}) {
   const accounts = openAccounts(dataDir, deviceStorage);
   const handlePhoneScanner = createPhoneScanner(accounts);
   const gmail = setupGmailConnection(deviceStorage);
+  const automaticGmail = setupGmailAuto({ deviceStorage, ...gmailAuto });
   const localEmail = createLocalEmailImport(dataDir, openEmailFolder, gmailDemo && {
     ...gmailDemo, owner: accounts.gmailDemoOwner, enable: accounts.enableGmailDemo,
   });
@@ -56,13 +58,18 @@ export async function startServer({ port = Number(process.env.PORT || 4173), dat
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    if (!hosts.includes(host) || req.headers['sec-fetch-site'] === 'cross-site' ||
+    const googleCallback = req.method === 'GET' && req.url.split('?')[0] === gmailAutoCallback;
+    if (!hosts.includes(host) || (req.headers['sec-fetch-site'] === 'cross-site' && !googleCallback) ||
         (req.headers.origin && req.headers.origin !== `http://${host}`)) {
       res.writeHead(403).end('Forbidden');
       return;
     }
     try {
       const pathname = decodeURIComponent(new URL(req.url, `http://${host}`).pathname);
+      if (googleCallback) {
+        await automaticGmail.callback(req, res, new URL(req.url, `http://${host}`));
+        return;
+      }
       if (pathname.startsWith('/api/account/')) {
         await accounts.auth(req, res, pathname);
         return;
@@ -125,6 +132,12 @@ export async function startServer({ port = Number(process.env.PORT || 4173), dat
           await gmail.handle(req, res, pathname, account, accounts.storageFor(account));
           return;
         }
+        if (pathname === '/api/gmail/auto' || pathname === '/api/gmail/auto/sync') {
+          if (expected !== account.username) return json(res, 401, { error: 'Sign in to continue.' });
+          await automaticGmail.handle(req, res, pathname, accounts.storageFor(account),
+            () => accounts.current(req)?.id === account.id, activePort);
+          return;
+        }
         const libraryRead = (req.method === 'GET' && (pathname === '/api/receipts' ||
           /^\/api\/receipts\/[^/]+\/(?:image|email|pdf-fields|pdf)$/.test(pathname))) ||
           /^\/api\/coverage\/receipt\/[\da-f-]{36}$/u.test(pathname);
@@ -139,7 +152,7 @@ export async function startServer({ port = Number(process.env.PORT || 4173), dat
         }
         await handleApi(req, res, accounts.storageFor(account), pathname, {
           summaries: accounts.hasMfa(account), verified, libraryVerified,
-          cardAccessUntil: () => accounts.cardAccessUntil(req, account),
+          cardsVerified: () => accounts.sensitiveAccess(req, account, 'cards'),
         });
         return;
       }
@@ -176,6 +189,7 @@ export async function startServer({ port = Number(process.env.PORT || 4173), dat
     throw error;
   }
   server.once('close', () => accounts.close());
+  server.saveVerificationForShutdown = accounts.saveVerificationForShutdown;
   return server;
 }
 

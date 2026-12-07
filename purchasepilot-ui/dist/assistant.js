@@ -5,6 +5,40 @@ import { dateLabel, money, RECEIPT_FILE_TYPES, SCOUT_ATTACHMENT_LIMIT, SCOUT_FIL
 const lookupActions = ['search', 'sum', 'returns', 'warranties', 'detail', 'edit', 'delete', 'refund'];
 const recordingFormat = 'audio/webm;codecs=opus';
 
+function formatReply(row, content) {
+  let block;
+  for (const line of content.split(/\r?\n/)) {
+    const match = /^(?:(#{1,6})\s+|[-*]\s+|(\d+)[.)]\s+)(.+)$/.exec(line);
+    if (!line.trim()) {
+      block = undefined;
+      continue;
+    }
+    const tag = !match ? 'p' : match[1] ? 'h3' : match[2] ? 'ol' : 'ul';
+    if (block?.localName !== tag || tag === 'h3') {
+      block = document.createElement(tag);
+      if (tag === 'ol') block.start = Number(match[2]);
+      row.append(block);
+    }
+    let target = block;
+    if (tag === 'ul' || tag === 'ol') {
+      target = document.createElement('li');
+      block.append(target);
+    } else if (block.childNodes.length) block.append(document.createElement('br'));
+    const body = match ? match[3] : line;
+    for (const part of body.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g)) {
+      const inline = part.startsWith('**') && part.endsWith('**') && part.length > 4 ? 'strong'
+        : /^`[^`]+`$/.test(part) ? 'code' : /^\*[^*]+\*$/.test(part) ? 'em' : null;
+      if (!inline) target.append(part);
+      else {
+        const element = document.createElement(inline);
+        const trim = inline === 'strong' ? 2 : 1;
+        element.textContent = part.slice(trim, -trim);
+        target.append(element);
+      }
+    }
+  }
+}
+
 function fileExtension(file) {
   return file.name.split('.').pop().toLowerCase();
 }
@@ -179,9 +213,10 @@ export function setupAssistant(actions) {
   const draftFiles = [];
 
   function append(role, content) {
-    const row = document.createElement('p');
+    const row = document.createElement(role === 'assistant' ? 'div' : 'p');
     row.className = 'assistant-message ' + role;
-    row.textContent = content;
+    if (role === 'assistant') formatReply(row, content);
+    else row.textContent = content;
     transcript.append(row);
     transcript.scrollTop = transcript.scrollHeight;
     return row;
@@ -286,11 +321,11 @@ export function setupAssistant(actions) {
       };
       if (['search', 'returns', 'warranties'].includes(action)) {
         return respond([`${matches.length} matching purchases${matches.length > 15 ? ' (first 15 shown)' : ''}`,
-          ...matches.slice(0, 15).map(describe)].join('\n'));
+          ...matches.slice(0, 15).map(purchase => '- ' + describe(purchase))].join('\n'));
       }
       if (!plan.target?.trim() || matches.length !== 1) {
         respond('Which purchase do you mean? Include its item or store and purchase date.', true);
-        return respond(matches.slice(0, 8).map(describe).join('\n'));
+        return respond(matches.slice(0, 8).map(purchase => '- ' + describe(purchase)).join('\n'));
       }
       const purchase = matches[0];
       if (action === 'refund') {
@@ -338,8 +373,9 @@ export function setupAssistant(actions) {
       if (dialog.dataset.view === 'sidebar' && !prefersReducedMotion()) {
         dialog.dataset.closing = '';
         dialog.inert = true;
-        motion = dialog.animate([{ transform: getComputedStyle(dialog).transform }, { transform: 'translateX(100%)' }],
-          { duration: 180, easing: 'ease-in', fill: 'forwards' });
+        const style = getComputedStyle(dialog);
+        motion = dialog.animate([{ transform: style.transform, opacity: style.opacity }, { transform: 'translateX(100%)', opacity: 0 }],
+          { duration: 200, easing: 'cubic-bezier(.4,0,.8,.4)', fill: 'forwards' });
         await motion.finished.catch(() => {});
       }
       dialog.close('minimized');

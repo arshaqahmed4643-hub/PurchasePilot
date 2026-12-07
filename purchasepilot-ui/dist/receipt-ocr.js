@@ -4,33 +4,40 @@ import { purchaseDate, returnDeadline, warrantyExpiration } from './receipt-date
 let scriptReady;
 
 const categoryClues = [
-  ['Electronics', /\b(electronics|best buy|micro center|gamestop)\b/i, /\b(usb(?:-c)?|hdmi|earbuds|headphones|charger|laptop|keyboard|monitor)\b/i],
-  ['Clothing', /\b(clothing|apparel|outfitters|old navy|uniqlo)\b/i, /\b(shirts?|jeans|socks|pullover|hoodie|jacket|sneakers)\b/i],
-  ['Home', /\b(home|hardware|furniture|ikea|lowe'?s)\b/i, /\b(desk lamp|desk mat|bedding|curtains|cookware|paint roller|bath towel)\b/i],
-  ['Groceries', /\b(grocer(?:y|ies)?|supermarket|aldi|kroger|trader joe'?s|whole foods)\b/i, /\b(rolled oats|yogurt|apples|bananas|eggs|milk|produce|ground beef)\b/i],
-  ['Food', /\b(restaurant|pizzeria|cafe|coffee|diner|taqueria|bistro)\b/i, /\b(pizza|burritos?|cheeseburgers?|lattes?|cappuccinos?|espressos?|dine[- ]in|takeout)\b/i],
-  ['Health', /\b(pharmacy|health supply|cvs|walgreens|rite aid)\b/i, /\b(thermometer|cold pack|bandages|vitamins|ibuprofen|acetaminophen|first aid)\b/i],
+  ['Electronics', /\b(?:electronics|computer (?:store|repair)|cell phone repair|camera shop)\b/, /\b(usb(?:-c)?|hdmi|earbuds|headphones|charger|laptop|keyboard|monitor)\b/i],
+  ['Clothing', /\b(?:clothing|apparel|outfitters|shoe (?:shop|store)|footwear|menswear|womenswear)\b/, /\b(shirts?|jeans|socks|pullover|hoodie|jacket|sneakers)\b/i],
+  ['Home', /\b(?:hardware|furniture|home (?:goods|furnishings|improvement|decor)|paint supply|lumber|mattress)\b/, /\b(desk lamp|desk mat|bedding|curtains|cookware|paint roller|bath towel)\b/i],
+  ['Groceries', /\b(?:grocer(?:y|ies)?|supermarkets?|food market|farmers market|produce market|butcher(?: shop)?|dairy market)\b/, /\b(rolled oats|yogurt|apples|bananas|eggs|milk|produce|ground beef)\b/i],
+  ['Food', /\b(?:restaurants?|pizzeria|pizza|cafe|coffee|diner|taqueria|bistro|bakery|brewery|pub|tavern|noodle|ramen|sushi|barbecue|food truck|ice cream|steakhouse|sandwich shop)\b/, /\b(pizza|burritos?|cheeseburgers?|lattes?|cappuccinos?|espressos?|dine[- ]in|takeout)\b/i],
+  ['Health', /\b(?:pharmac(?:y|ies)|drug ?store|clinic|dental|dentist|optical|optometry|urgent care|medical (?:center|supply)|health supply|physical therapy)\b/, /\b(thermometer|cold pack|bandages|vitamins|ibuprofen|acetaminophen|first aid)\b/i],
+];
+
+const merchantBrands = [
+  ['Food', /\b(?:starbucks|dunkin|mcdonalds|chipotle|panera|burger king|subway|wendys|taco bell|chick fil a|dominos|pizza hut|five guys|doordash|uber eats|grubhub)\b/],
+  ['Groceries', /\b(?:publix|safeway|wegmans|stop (?:and )?shop|market basket|food lion|aldi|kroger|trader joes|whole foods|hannaford|h e b|heb|shoprite|giant eagle|albertsons|shaws|instacart)\b/],
+  ['Clothing', /\b(?:nike|adidas|gap|h (?:and )?m|marshalls|old navy|uniqlo|lululemon|foot locker|american eagle outfitters|tj ?maxx)\b/],
+  ['Home', /\b(?:home depot|ace hardware|lowes|ikea|wayfair|menards|harbor freight|sherwin williams|pottery barn|crate (?:and )?barrel)\b/],
+  ['Electronics', /\b(?:best ?buy|micro ?center|gamestop|newegg|b h photo|adorama)\b/],
+  ['Health', /\b(?:cvs|walgreens|rite aid|duane reade|lenscrafters|warby parker)\b/],
 ];
 
 export function suggestCategory(store, text) {
-  const name = (store || '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’']/g, '').toLowerCase();
-  const chains = [
-    ['Food', /\b(starbucks|dunkin|mcdonalds|chipotle|panera|burger king|subway)\b/],
-    ['Groceries', /\b(publix|safeway|wegmans|stop [&+] shop|market basket|food lion)\b/],
-    ['Clothing', /\b(nike|adidas|gap|h&m|marshalls)\b/],
-    ['Home', /\b(home depot|ace hardware|lowes)\b/],
-    ['Electronics', /\b(best\s*buy|micro\s*center)\b/],
-  ];
-  const known = chains.find(([, pattern]) => pattern.test(name));
-  if (known) return known[0];
+  const descriptor = (store || '').normalize('NFKD').toLowerCase();
+  const name = descriptor.replace(/^\s*(?:sq|sp|pp|paypal|tst)\s*\*\s*/u, '')
+    .replace(/\p{M}|[’']/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const brands = merchantBrands.filter(([, pattern]) => pattern.test(name));
+  if (brands.length === 1) return brands[0][0];
   const itemLines = text.split('\n').filter(line => !/\b(?:survey|coupon|next purchase|returns? policy|visit us|savings club)\b/i.test(line));
+  const itemText = itemLines.join(' ').toLowerCase();
   const matches = categoryClues.map(([category, merchant, items]) => ({
     category,
     merchant: merchant.test(name),
-    score: new Set(itemLines.join(' ').toLowerCase().match(new RegExp(items.source, 'gi')) || []).size,
+    score: new Set(itemText.match(new RegExp(items.source, 'gi')) || []).size,
   })).sort((a, b) => b.score - a.score);
   const byName = matches.filter(match => match.merchant);
   if (byName.length === 1) return byName[0].category;
+  // Toast uses TST* followed by the restaurant name on the card statement.
+  if (/^\s*tst\s*\*\s*[\p{L}\p{N}]/u.test(descriptor)) return 'Food';
   if (matches[0].score > matches[1].score) return matches[0].category;
 }
 
@@ -140,7 +147,7 @@ function merchantName(lines, sender, { allowUnlabeledMerchant = true, excludedMe
 
 export function receiptTotal(...sources) {
   const candidates = [];
-  const pattern = /\b((?:grand|order|final)\s+total|total\s+(?:charged|paid|due|sale)|amount\s+(?:charged|paid|due)|total|(?:protection\s+)?plan\s+price)\b[\s:|=]*(?:[-–—][ \t]+)?(?:(?:USD|US\$|\$)\s*){0,2}((?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})(?![\d.,])/gi;
+  const pattern = /\b((?:grand|order|final)\s+total|total\s+(?:charged|paid|due|sale)|amount\s+(?:charged|paid|due)|total|(?:protection\s+)?plan\s+price)\b[\s:|=]*(?:total amount[\s:|=]+)?(?:[-–—][ \t]+)?(?:(?:USD|US\$|\$)\s*){0,2}((?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})(?![\d.,])/gi;
   for (const source of sources) {
     const text = source.replace(/\u00a0/g, ' ').replace(/^(?:[ \t]*>[ \t]?)+/gm, '');
     for (const match of text.matchAll(pattern)) {

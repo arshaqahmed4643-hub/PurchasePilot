@@ -1,7 +1,35 @@
 const gmailOrigin = 'https://mail.google.com';
 const importFolder = 'PurchasePilot Gmail Imports';
+const gmailPopupPattern = gmailOrigin + '/*';
 let pending;
 const routed = new Map();
+let popupTimer;
+// Clear any rule left by an interrupted extension session. clear() only removes this extension's rules.
+let popupOperation = chrome.contentSettings?.popups.clear({ scope: 'regular' }).catch(() => {}) ?? Promise.resolve();
+
+function releasePopupPermission() {
+  if (popupTimer === undefined) return;
+  clearTimeout(popupTimer);
+  popupTimer = undefined;
+  popupOperation = popupOperation.then(() => chrome.contentSettings?.popups.clear({ scope: 'regular' })).catch(() => {});
+}
+
+function allowDownloadPopup(job) {
+  const operation = popupOperation.then(async () => {
+    const popups = chrome.contentSettings.popups;
+    if ((await popups.get({ primaryUrl: gmailOrigin })).setting === 'allow') return true;
+    if (pending !== job || job.expires <= Date.now()) return false;
+    await popups.set({ primaryPattern: gmailPopupPattern, setting: 'allow', scope: 'regular' });
+    if (pending !== job || job.expires <= Date.now()) {
+      await popups.clear({ scope: 'regular' });
+      return false;
+    }
+    popupTimer = setTimeout(releasePopupPermission, 5_000);
+    return true;
+  });
+  popupOperation = operation.catch(() => {});
+  return operation;
+}
 
 chrome.action.onClicked.addListener(tab => {
   if (tab.id !== undefined) void activateShortcut(tab).catch(() => {});
@@ -62,8 +90,16 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     const ready = pending?.id === message.id && pending.tabId === sender.tab.id && pending.expires > Date.now();
     if (ready) pending.openingUntil = Date.now() + 800;
     respond(ready);
+  } else if (message.action === 'purchasepilot-prepare-popup') {
+    if (sender.tab.incognito || pending?.id !== message.id || pending.tabId !== sender.tab.id) {
+      respond(false);
+      return;
+    }
+    void allowDownloadPopup(pending).then(respond, () => respond(false));
+    return true;
   } else if (message.action === 'purchasepilot-cancel' && pending?.id === message.id && pending.tabId === sender.tab.id) {
     pending = undefined;
+    releasePopupPermission();
   }
 });
 
@@ -78,6 +114,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   const safeName = name.slice(0, -4).replace(/[<>:"|?*\u0000-\u001f]/g, '_').trim().slice(0, 140) || 'Gmail message';
   const { tabId, id } = pending;
   pending = undefined;
+  releasePopupPermission();
   routed.set(item.id, { tabId, id });
   suggest({ filename: importFolder + '/' + safeName + '.eml', conflictAction: 'uniquify' });
   notify(tabId, id, 'Sending to PurchasePilot…');

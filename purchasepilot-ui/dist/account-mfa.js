@@ -17,9 +17,10 @@ export function setupAccountMfa() {
 
   function setEnabled(value) {
     enabled = value;
+    get('card-authenticator-hint').hidden = value;
     if (value) get('settings-email').value = '';
     get('mfa-status').textContent = value
-      ? 'On. You can stay signed in for 7 days on a trusted device. Sensitive actions require recent verification.'
+      ? 'On. One authenticator check unlocks protected actions for this session. A remembered sign-in can resume the unlock within 60 minutes of closing the app.'
       : 'Add a six-digit authenticator code to sign-in.';
     open.textContent = value ? 'Turn off two-step verification' : 'Set up authenticator';
   }

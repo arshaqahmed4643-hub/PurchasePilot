@@ -10,42 +10,58 @@
 </nav>
 <section class="stats" aria-label="Purchase summary"><button type="button" class="stat-card" data-dashboard-summary="month" aria-haspopup="dialog"><span class="stat-icon mint" aria-hidden="true">🛒</span><span class="stat-copy"><span class="stat-label">This month</span><strong id="month-spend">$0.00</strong><small id="month-count">0 purchases</small></span><span class="stat-chevron" aria-hidden="true">›</span></button><button type="button" class="stat-card" data-dashboard-summary="returns" aria-haspopup="dialog"><span class="stat-icon peach" aria-hidden="true">▣</span><span class="stat-copy"><span class="stat-label">Returns closing soon</span><strong id="returns-count">0 items</strong><small>Within the next 7 days</small></span><span class="stat-chevron" aria-hidden="true">›</span></button><button type="button" class="stat-card" data-dashboard-summary="warranties" aria-haspopup="dialog"><span class="stat-icon mint" aria-hidden="true">♢</span><span class="stat-copy"><span class="stat-label">Active warranties</span><strong id="warranties-count">0 items</strong><small>Based on saved dates</small></span><span class="stat-chevron" aria-hidden="true">›</span></button></section>
 <div class="content-grid"><div class="left-column"><section class="panel purchases-panel" aria-labelledby="purchases-title"><div class="panel-heading purchase-panel-heading">
-  <div class="purchase-heading-text"><h2 id="purchases-title">Recent purchases</h2><span id="purchase-total" class="panel-count"></span></div>
+  <div class="purchase-heading-text"><h2 id="purchases-title">Recent purchases</h2><span id="purchase-total" class="panel-count"></span><span id="history-subtotal" class="filtered-summary" aria-live="polite" hidden><strong id="filtered-amount">$0.00</strong> total</span></div>
   <button id="edit-history" class="button secondary" type="button" aria-controls="history-bulk" aria-expanded="false" hidden>Edit</button>
 </div>
 <div id="history-bulk" class="history-toolbar" hidden>
   <label><input id="select-history" type="checkbox"> Select all</label>
   <button id="delete-selected" type="button" class="button danger" disabled>Delete selected</button>
-</div><div id="table-wrap" class="table-wrap"><table><thead><tr><th id="history-check-heading" hidden><span class="sr-only">Select</span></th><th>Item</th><th id="purchase-store-heading">Store</th><th id="purchase-category-heading" hidden>Category</th><th id="purchase-date-heading">Purchased</th><th id="purchase-added-heading" hidden>Date added</th><th class="amount">Total</th><th id="purchase-status-heading" hidden>Status</th><th><span class="sr-only">Action</span></th></tr></thead><tbody id="purchase-rows"></tbody></table></div><div id="empty-purchases" class="empty-state" hidden><span class="empty-icon" aria-hidden="true">▤</span><h3>No receipts yet</h3><p>Add a receipt to see your purchases and spending here.</p><button class="button primary" id="empty-add" type="button">Add Receipt</button></div><div id="empty-returns" class="empty-state" hidden><h3>No tracked returns yet</h3><p>Add a return deadline or record a return in any purchase's details.</p><a class="button secondary" href="#purchases">Go to Purchases</a></div><div id="empty-warranties" class="empty-state" hidden><h3>No warranties saved yet</h3><p>Edit a purchase to add its warranty expiration date.</p><a class="button secondary" href="#purchases">Go to Purchases</a></div><div id="no-matches" class="empty-state" hidden><h3>No matching purchases</h3><p>Change or clear your filters.</p></div><div id="purchase-filters" class="filters" hidden><input type="search" id="purchase-search" aria-keyshortcuts="Control+F Meta+F" title="Search purchases (Ctrl+F)" placeholder="Search purchases" aria-label="Search purchases"><select id="category-filter" aria-label="Filter by category"><option value="">All categories</option><option>Electronics</option><option>Clothing</option><option>Home</option><option>Groceries</option><option>Food</option><option>Health</option><option>Other</option></select>
+</div><div id="table-wrap" class="table-wrap"><table><thead><tr><th id="history-check-heading" hidden><span class="sr-only">Select</span></th><th id="purchase-item-heading">Item</th><th id="purchase-store-heading">Store</th><th id="purchase-category-heading" hidden>Category</th><th id="purchase-date-heading">Purchased</th><th id="purchase-added-heading" hidden>Date added</th><th class="amount">Total</th><th id="purchase-status-heading" hidden>Status</th><th><span class="sr-only">Action</span></th></tr></thead><tbody id="purchase-rows"></tbody></table></div><div id="empty-purchases" class="empty-state" hidden><span class="empty-icon" aria-hidden="true">▤</span><h3>No receipts yet</h3><p>Add a receipt to see your purchases and spending here.</p><button class="button primary" id="empty-add" type="button">Add Receipt</button></div><div id="empty-returns" class="empty-state" hidden><h3>No tracked returns yet</h3><p>Add a return deadline or record a return in any purchase's details.</p><a class="button secondary" href="#purchases">Go to Purchases</a></div><div id="empty-warranties" class="empty-state" hidden><h3>No warranties saved yet</h3><p>Edit a purchase to add its warranty expiration date.</p><a class="button secondary" href="#purchases">Go to Purchases</a></div><div id="no-matches" class="empty-state" hidden><h3>No matching purchases</h3><p>Change or clear your filters.</p></div><div id="purchase-filters" class="filters" hidden><input type="search" id="purchase-search" aria-keyshortcuts="Control+F Meta+F" title="Search purchases (Ctrl+F)" placeholder="Search purchases" aria-label="Search purchases"><select id="category-filter" aria-label="Filter by category"><option value="">All categories</option><option>Electronics</option><option>Clothing</option><option>Home</option><option>Groceries</option><option>Food</option><option>Health</option><option>Other</option></select>
+<button type="button" id="toggle-history-filters" class="button secondary" aria-expanded="false" aria-controls="purchase-history-filters" hidden>More filters</button>
 <div id="purchase-history-filters" class="purchase-history-filters" hidden>
   <label>Sort by
     <select id="purchase-sort">
       <option value="added-newest">Date added, newest first</option>
       <option value="added-oldest">Date added, oldest first</option>
       <option value="purchased-newest">Purchase date, newest first</option>
+      <option value="purchased-oldest">Purchase date, oldest first</option>
       <option value="total-highest">Total, highest first</option>
       <option value="total-lowest">Total, lowest first</option>
     </select>
   </label>
-  <label>Date added
+  <label>Date field<select id="date-field"><option value="date">Purchase date</option><option value="addedAt">Date added</option></select></label>
+  <label>Period
     <select id="purchase-period">
       <option value="">Any date</option>
+      <option value="week">Last 7 days</option>
+      <option value="current">This month</option>
+      <option value="previous">Last month</option>
+      <option value="range">Custom range</option>
       <option value="day">Filter by day</option>
       <option value="month">Filter by month</option>
       <option value="year">Filter by year</option>
     </select>
   </label>
-  <input id="purchase-added-day" type="date" aria-label="Day added" hidden>
-  <input id="purchase-added-month" type="month" aria-label="Month added" hidden>
-  <input id="purchase-added-year" type="number" min="1900" max="9999" inputmode="numeric" placeholder="Year" aria-label="Year added" hidden>
-  <label>Receipt photo
+  <input id="purchase-added-day" type="date" aria-label="Selected day" hidden>
+  <input id="purchase-added-month" type="month" aria-label="Selected month" hidden>
+  <input id="purchase-added-year" type="number" min="1900" max="9999" inputmode="numeric" placeholder="Year" aria-label="Selected year" hidden>
+  <label id="range-from" hidden>From<input type="date" id="purchase-from"></label>
+  <label id="range-through" hidden>Through<input type="date" id="purchase-through"></label>
+  <label>Receipt type
     <select id="purchase-photo-filter">
-      <option value="">Any purchase</option>
-      <option value="with">With photo</option>
+      <option value="">All receipt types</option>
+      <option value="with">Image</option>
+      <option value="pdf">PDF</option>
+      <option value="email">Email</option>
+      <option value="none">No attachment</option>
       <option value="without">Without photo</option>
     </select>
   </label>
+  <label>Minimum total ($)<input id="price-from" type="number" min="0" step="0.01" placeholder="No minimum"></label>
+  <label>Maximum total ($)<input id="price-through" type="number" min="0" step="0.01" placeholder="No maximum"></label>
   <button id="reset-purchase-filters" class="link-button" type="button">Clear filters</button>
+  <p id="filter-error" role="status" hidden></p>
+
 </div>
 </div></section>
 <section id="spending-trend-panel" class="panel" aria-labelledby="spending-trend-title">
@@ -131,12 +147,12 @@
   <div id="budget-limits"></div>
   <button class="button primary" type="button" id="budget-create" disabled>Create budget +</button>
 </section><section id="settings-panel" hidden>
-  <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+  <div class="settings-tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
     <button id="settings-general-tab" type="button" role="tab" aria-controls="settings-general" aria-selected="true">General</button>
+    <button id="settings-personal-tab" type="button" role="tab" aria-controls="settings-personal" aria-selected="false" tabindex="-1">Purchase defaults</button>
+    <button id="settings-integrations-tab" type="button" role="tab" aria-controls="settings-integrations" aria-selected="false" tabindex="-1">Gmail &amp; data</button>
+    <button id="settings-account-tab" type="button" role="tab" aria-controls="settings-account" aria-selected="false" tabindex="-1">Account &amp; security</button>
     <button id="settings-accessibility-tab" type="button" role="tab" aria-controls="settings-accessibility" aria-selected="false" tabindex="-1">Accessibility</button>
-    <button id="settings-account-tab" type="button" role="tab" aria-controls="settings-account" aria-selected="false" tabindex="-1">Account Info</button>
-    <button id="settings-personal-tab" type="button" role="tab" aria-controls="settings-personal" aria-selected="false" tabindex="-1">Personal Preferences</button>
-    <button id="settings-integrations-tab" type="button" role="tab" aria-controls="settings-integrations" aria-selected="false" tabindex="-1">Data &amp; Integrations</button>
   </div>
   <section id="settings-general" class="panel settings-card" role="tabpanel" aria-labelledby="settings-general-tab">
     <h2>Startup and purchase history</h2>
@@ -233,29 +249,52 @@
       <button id="sign-out" class="button secondary" type="button">Sign out</button>
     </div>
   </section>
-  <section id="settings-integrations" class="settings-grid" role="tabpanel" aria-labelledby="settings-integrations-tab" hidden>
-    <section id="local-email-settings" class="panel settings-card" aria-labelledby="local-email-title" hidden>
-      <h2 id="local-email-title">Gmail demo shortcut</h2>
-      <p>Click the PurchasePilot cap on an open Gmail message in Chrome. Complete receipts appear in Purchases. Emails with missing details appear under Pending Receipts.</p>
+  <section id="settings-integrations" class="settings-stack" role="tabpanel" aria-labelledby="settings-integrations-tab" hidden>
+    <section class="panel settings-card settings-gmail" aria-labelledby="gmail-auto-title">
+      <div class="settings-gmail-heading">
+        <div><h2 id="gmail-auto-title">Import new Gmail receipts automatically</h2>
+          <p>PurchasePilot checks Gmail’s Purchases category while you’re signed in. Confirmed receipts go to Purchases. Receipts that need a closer look go to Pending Receipts.</p>
+        </div>
+        <label id="gmail-auto-switch" class="settings-switch" hidden><input id="gmail-auto-enabled" type="checkbox" role="switch"> <span>Automatic sync</span></label>
+      </div>
+      <p class="settings-gmail-cutoff"><strong>New mail only.</strong> <span id="gmail-auto-cutoff">Each time you start automatic import, it begins with emails that arrive after that time.</span></p>
+      <p id="gmail-auto-account" class="settings-gmail-account" hidden></p>
+      <div id="gmail-auto-credentials" class="settings-gmail-setup" hidden>
+        <h3>One-time setup</h3>
+        <p id="gmail-auto-file-help">Add your Google Desktop app setup file, then sign in to Google to approve read-only access.</p>
+        <div class="settings-file-picker">
+          <input id="gmail-auto-client" type="file" accept=".json,application/json" hidden>
+          <button id="gmail-auto-choose" class="button secondary" type="button" aria-describedby="gmail-auto-file-help">Choose setup file</button>
+          <span id="gmail-auto-filename" aria-live="polite">No file selected</span>
+        </div>
+        <details class="settings-gmail-help">
+          <summary>How do I get a setup file?</summary>
+          <ol>
+            <li>In Google Cloud, create or select a project and enable the <b>Gmail API</b>.</li>
+            <li>Set up the Google Auth Platform consent screen. If the project is in Testing, add the Gmail address you plan to connect under <b>Audience → Test users</b>.</li>
+            <li>Go to <b>Clients → Create client</b>, choose <b>Desktop app</b>, and download the JSON file.</li>
+            <li>Select the file above and choose <b>Connect Gmail and start</b>. Approve Gmail access in your browser, then return to PurchasePilot.</li>
+          </ol>
+          <a id="gmail-auto-guide" class="button secondary" target="_blank" rel="noopener">Open Google’s setup guide</a>
+        </details>
+      </div>
+      <div class="settings-card-actions">
+        <button id="gmail-auto-connect" class="button primary" type="button" hidden>Connect Gmail and start</button>
+        <button id="gmail-auto-now" class="button secondary" type="button" hidden>Sync now</button>
+        <button id="gmail-auto-disconnect" class="button secondary" type="button" hidden>Disconnect</button>
+      </div>
+      <p id="gmail-auto-status" role="status">Checking Gmail availability…</p>
+    </section>
+    <details id="local-email-settings" class="panel settings-card settings-disclosure" hidden>
+      <summary id="local-email-title">Import emails manually</summary>
+      <p>Use the PurchasePilot cap in Chrome to send an open conversation or drop .eml files into the import folder.</p>
       <button id="setup-gmail-shortcut" class="button primary" type="button" hidden>Set up Gmail button</button>
       <button id="open-email-import-folder" class="button secondary" type="button">Open import folder</button>
       <p id="gmail-shortcut-status" role="status" hidden></p>
       <p id="local-email-status" role="status" hidden></p>
-    </section>
-    <section class="panel settings-card" aria-labelledby="receipt-data-title">
-      <h2 id="receipt-data-title">Receipt data</h2>
-      <p>Your purchases and receipt files are saved to this account on this device.</p>
-      <div>
-        <button id="create-backup" class="button secondary" type="button">Create backup</button>
-        <button id="restore-backup" class="button secondary" type="button">Restore backup</button>
-        <input id="backup-file" type="file" accept=".json,application/json" hidden>
-      </div>
-      <p>Backups contain private purchase data and receipt files. Keep the file somewhere safe.</p>
-      <p id="backup-status" role="status" hidden></p>
-      <button id="export-data" class="button secondary" type="button">Export receipts as JSON</button>
-    </section>
-    <section class="panel settings-card" aria-labelledby="gmail-settings-title">
-      <h2 id="gmail-settings-title">Gmail</h2>
+    </details>
+    <details class="panel settings-card settings-disclosure">
+      <summary id="gmail-settings-title">Manual Gmail add-on</summary>
       <p>Save an open Gmail message to Pending Receipts from the PurchasePilot add-on.</p>
       <a id="gmail-install" class="button secondary" target="_blank" rel="noopener" hidden>Install Gmail add-on</a>
       <form id="gmail-connect-form" hidden>
@@ -267,6 +306,18 @@
       </form>
       <button id="gmail-disconnect" class="button secondary" type="button" hidden>Disconnect Gmail</button>
       <p id="gmail-settings-status" role="status"></p>
+    </details>
+    <section class="panel settings-card" aria-labelledby="receipt-data-title">
+      <h2 id="receipt-data-title">Receipt data</h2>
+      <p>Your purchases and receipt files are saved to this account on this device.</p>
+      <div>
+        <button id="create-backup" class="button secondary" type="button">Create backup</button>
+        <button id="restore-backup" class="button secondary" type="button">Restore backup</button>
+        <input id="backup-file" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p>Backups contain private purchase data and receipt files. Keep the file somewhere safe.</p>
+      <p id="backup-status" role="status" hidden></p>
+      <button id="export-data" class="button secondary" type="button">Export receipts as JSON</button>
     </section>
   </section>
 </section>
@@ -621,6 +672,7 @@
         <label>Last four digits <small>(optional)</small><input name="last4" inputmode="numeric" pattern="[0-9]{4}" autocomplete="off" spellcheck="false" placeholder="1234"></label>
       </div>
       <p class="card-form-hint">Use the product name shown in your issuer’s app or statement. Enter only the last four digits if you want to identify the card.</p>
+      <p id="card-authenticator-hint" class="card-form-hint" hidden>After saving your card, set up an authenticator to view its details.</p>
       <p id="card-add-error" class="form-error" role="alert" hidden></p>
     </div>
     <div class="dialog-actions">
@@ -651,7 +703,7 @@
 <dialog id="sensitive-dialog" aria-labelledby="sensitive-title">
   <form id="sensitive-form">
     <div class="dialog-heading">
-      <div><h2 id="sensitive-title">Verify your identity</h2><p id="sensitive-description">Verification unlocks sensitive actions for 10 minutes.</p></div>
+      <div><h2 id="sensitive-title">Verify your identity</h2><p id="sensitive-description">Verification unlocks protected actions for this session.</p></div>
     </div>
     <div class="form-body">
       <div class="form-grid">

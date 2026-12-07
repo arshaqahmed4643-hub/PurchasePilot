@@ -88,8 +88,6 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, linkedCovera
   let checkingAccess = false;
   let browsing = false;
   let viewingUnlinked = false;
-  let idleTimer;
-  let lastActivity = 0;
   let opening = 0;
   let entries;
   let summary;
@@ -526,45 +524,16 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, linkedCovera
     }
   }
 
-  async function libraryActivity(action) {
-    try {
-      const response = await fetchAccountData('/api/account/library-activity', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
-        keepalive: action === 'close',
-      });
-      return response.ok;
-    } catch {
-      return false;
-    }
-  }
-
-  function resetIdleTimer() {
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => dialog.close(), 60 * 60 * 1000);
-  }
-
-  async function keepLibraryActive(event) {
-    if (!event.isTrusted || !browsing || !dialog.open || Date.now() - lastActivity < 30_000) return;
-    lastActivity = Date.now();
-    if (await libraryActivity('active')) {
-      if (browsing) resetIdleTimer();
-    } else if (browsing) dialog.close();
-  }
-
   async function openLibrary(adding = false, selectedId, reviewQueue) {
     if (dialog.open || checkingAccess) return;
     if (!adding) {
       checkingAccess = true;
       try {
-        if (!await requireSensitiveAccess('library') || !await libraryActivity('open')) return;
+        if (!await requireSensitiveAccess('library')) return;
       } finally {
         checkingAccess = false;
       }
       browsing = true;
-      lastActivity = Date.now();
-      resetIdleTimer();
     }
     opening += 1;
     emailReviewQueue = reviewQueue;
@@ -654,9 +623,8 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, linkedCovera
 
   async function deleteUpload(id, libraryEntry, isActive = () => true) {
     if (!await requireSensitiveAccess('library') || !isActive()) return false;
-    const confirmed = libraryEntry
-      ? await confirmLibraryDelete(libraryEntry.name || 'this receipt')
-      : window.confirm('Are you sure you want to delete this unlinked receipt?');
+    const name = libraryEntry?.name || entries?.find(entry => entry.id === id)?.name || 'this receipt';
+    const confirmed = await confirmLibraryDelete(name);
     if (!confirmed || !isActive()) return false;
     const suffix = libraryEntry ? '' : '/unlinked';
     const result = await readResponse(await fetchAccountData(`/api/receipts/${encodeURIComponent(id)}${suffix}`, { method: 'DELETE' }),
@@ -700,26 +668,15 @@ export function setupReceiptLibrary({ openPurchase, linkedPurchase, linkedCovera
     }
   }
   remove.addEventListener('click', () => removeLibraryEntry(selected, remove));
-  function endBrowsing() {
-    if (!browsing) return;
-    browsing = false;
-    clearTimeout(idleTimer);
-    void libraryActivity('close');
-  }
-
   dialog.addEventListener('close', () => {
     if (!dialog.open) {
-      endBrowsing();
+      browsing = false;
       stopCamera();
       select(null);
       batch.length = 0;
       renderBatch();
     }
   });
-  for (const event of ['pointerdown', 'keydown', 'scroll']) {
-    dialog.addEventListener(event, keepLibraryActive, { capture: true, passive: true });
-  }
-  window.addEventListener('pagehide', endBrowsing);
   reupload.addEventListener('click', () => input.click());
   get('choose-photo').addEventListener('click', () => input.click());
   get('choose-email').addEventListener('click', () => emailInput.click());

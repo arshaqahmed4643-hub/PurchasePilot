@@ -31,6 +31,42 @@ for (const [issuer, amount, store, category, date = '2025-11-03'] of [
   });
 }
 
+test('keeps the populated Discover HTML in the review when plain text omits the values', async () => {
+  const source = (await fixture('discover')).toString().replace('Your purchase alert threshold is $25.00.',
+    'Merchant:\r\nDate:\r\nAmount:');
+  const fields = await readEmail(Buffer.from(source));
+  assert.equal(fields.store, 'BEST BUY');
+  assert.equal(fields.date, '2025-11-03');
+  assert.equal(fields.amount, '1249.95');
+  assert.match(fields.preview, /BEST BUY #145/);
+});
+
+test('infers categories from card statement merchant names and payment descriptors', async () => {
+  for (const [merchant, expected, category = 'Retail'] of [
+    ['TST*CHEESE LOUISE FOOD', 'Food'],
+    ['TST* CAPO SOUTH BOSTON', 'Food'],
+    ['CVS/PHARMACY #00979', 'Health'],
+    ['SQ *Riverfront Optical', 'Health'],
+    ['STOP & SHOP 0716', 'Groceries'],
+    ['SP *Northside Footwear', 'Clothing'],
+    ['Harbor Furniture Outlet', 'Home'],
+    ['Metro Camera Shop', 'Electronics'],
+    ['SQ *Northline Supply', 'Other'],
+    ['TST* CAPO SOUTH BOSTON', 'Groceries', 'Supermarkets'],
+  ]) {
+    const mail = Buffer.from([
+      'From: Discover Card <alerts@discover.example>',
+      'Subject: Transaction Alert',
+      '',
+      'Merchant: ' + merchant,
+      'Date: November 3, 2025',
+      'Amount: $15.00',
+      'Category: ' + category,
+    ].join('\r\n'));
+    assert.equal((await readEmail(mail)).category, expected, merchant);
+  }
+});
+
 test('extracts a forwarded card alert through the normal receipt upload endpoint', async () => {
   const bytes = Buffer.from([
     'From: Sample Customer <customer@example.test>',
