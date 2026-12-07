@@ -1,9 +1,10 @@
 {
   "name": "purchasepilot-ui",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "main": "desktop.mjs",
+  "scoutServiceUrl": "https://purchasepilot-scout.onrender.com",
   "description": "Windows desktop app for receipts, budgets, returns, and warranties",
   "engines": {
     "node": ">=24"

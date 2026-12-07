@@ -1,0 +1,88 @@
+name: PurchasePilot Windows installer
+
+on:
+  push:
+    branches: [main, codex/hosted-scout]
+    paths:
+      - '.github/workflows/purchasepilot-windows.yml'
+      - 'purchasepilot-ui/package.json'
+      - 'purchasepilot-ui/package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: purchasepilot-ui
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check source and run tests
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test
+      - name: Verify the hosted Scout response
+        run: |
+          $scout = (Get-Content package.json -Raw | ConvertFrom-Json).scoutServiceUrl
+          $health = Invoke-RestMethod -Uri "$scout/health" -TimeoutSec 120
+          if (-not $health.ok) { throw 'Scout health check failed.' }
+          $payload = @{ messages = @(@{ role = 'user'; content = 'In one short sentence, what can Scout help me with in PurchasePilot?' }) } | ConvertTo-Json -Depth 5 -Compress
+          $result = Invoke-RestMethod -Uri "$scout/api/assistant" -Method Post -ContentType 'application/json' -Body $payload -TimeoutSec 45
+          if ($result.action -ne 'answer' -or [string]::IsNullOrWhiteSpace($result.message)) {
+            throw 'Scout did not return the expected answer.'
+          }
+          Write-Output 'Hosted Scout returned a live answer.'
+      - name: Read release version
+        id: version
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Build the Windows x64 installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run package:win:installer
+      - name: Upload the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: PurchasePilot-Setup-${{ steps.version.outputs.version }}-x64
+          path: purchasepilot-ui/release/PurchasePilot-Setup-${{ steps.version.outputs.version }}-x64.exe
+          if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PurchasePilot-Setup-${{ needs.build.outputs.version }}-x64
+      - name: Publish the Windows release
+        run: |
+          tag="v$VERSION"
+          installer="PurchasePilot-Setup-$VERSION-x64.exe"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+          gh release create "$tag" "$installer" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "PurchasePilot $VERSION for Windows" \
+            --notes "Ask Scout connects to the hosted service after sign-in. This release includes the Windows x64 installer." --latest
