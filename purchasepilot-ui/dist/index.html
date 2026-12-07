@@ -307,9 +307,17 @@
       <button id="gmail-disconnect" class="button secondary" type="button" hidden>Disconnect Gmail</button>
       <p id="gmail-settings-status" role="status"></p>
     </details>
-    <section class="panel settings-card settings-data" aria-labelledby="receipt-data-title">
-      <div><h2 id="receipt-data-title">Receipt data</h2><p>Your purchase history is saved to this account on this device.</p></div>
-      <button id="export-data" class="button secondary" type="button">Export purchases</button>
+    <section class="panel settings-card" aria-labelledby="receipt-data-title">
+      <h2 id="receipt-data-title">Receipt data</h2>
+      <p>Your purchases and receipt files are saved to this account on this device.</p>
+      <div>
+        <button id="create-backup" class="button secondary" type="button">Create backup</button>
+        <button id="restore-backup" class="button secondary" type="button">Restore backup</button>
+        <input id="backup-file" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p>Backups contain private purchase data and receipt files. Keep the file somewhere safe.</p>
+      <p id="backup-status" role="status" hidden></p>
+      <button id="export-data" class="button secondary" type="button">Export receipts as JSON</button>
     </section>
   </section>
 </section>
@@ -319,7 +327,7 @@
 </button></main></div>
 <dialog id="assistant-dialog" data-view="sidebar" aria-labelledby="assistant-title">
   <div class="dialog-heading">
-    <div><h2 id="assistant-title">Ask Scout</h2><p>Messages, sent attachments, and voice recordings go to OpenAI. Purchase lookups and receipt imports run on this device.</p></div>
+    <div><h2 id="assistant-title">Ask Scout</h2><p>Messages, sent attachments, and voice recordings are processed by OpenAI, through PurchasePilot’s hosted Scout service when enabled. Purchase lookups and receipt imports run on this device.</p></div>
     <div class="assistant-window-controls">
       <button id="fullscreen-assistant" class="assistant-icon-button" type="button" aria-label="Full screen" title="Full screen">
         <svg class="assistant-fullscreen-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
@@ -498,6 +506,21 @@
     <div class="dialog-actions">
       <button type="submit" value="cancel" class="button secondary" autofocus>Keep receipt</button>
       <button type="submit" value="delete" class="button danger confirm-delete">Delete receipt</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="backup-review" aria-labelledby="backup-review-title" aria-describedby="backup-review-message">
+  <form id="backup-restore-form">
+    <div class="dialog-heading"><h2 id="backup-review-title">Review backup</h2></div>
+    <div class="detail-body">
+      <p id="backup-review-date"></p>
+      <ul id="backup-review-contents"></ul>
+      <p id="backup-review-message"></p>
+      <p id="backup-error" class="form-error" role="alert" hidden></p>
+    </div>
+    <div class="dialog-actions">
+      <button id="backup-cancel" class="button secondary" type="button" autofocus>Cancel</button>
+      <button id="backup-apply" class="button primary" type="submit">Restore backup</button>
     </div>
   </form>
 </dialog>

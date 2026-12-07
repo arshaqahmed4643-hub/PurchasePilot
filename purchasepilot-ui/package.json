@@ -1,9 +1,10 @@
 {
   "name": "purchasepilot-ui",
-  "version": "0.1.4",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
   "main": "desktop.mjs",
+  "scoutServiceUrl": "https://purchasepilot-scout.onrender.com",
   "description": "Windows desktop app for receipts, budgets, returns, and warranties",
   "engines": {
     "node": ">=24"
@@ -12,9 +13,10 @@
     "start": "node server.mjs",
     "dev": "node server.mjs",
     "desktop": "electron .",
+    "start:scout": "node scout-gateway.mjs",
     "package:win": "electron-builder --win portable --x64",
     "package:win:installer": "electron-builder --win nsis --x64",
-    "check": "node --check dist/app.js && node --check dist/login.js && node --check dist/account-session.js && node --check accounts.mjs && node --check dist/model.js && node --check dist/receipt-library.js && node --check dist/receipt-ocr.js && node --check dist/policy-documents.js && node --check server.mjs && node --check storage.mjs && node --check api.mjs && node --check desktop.mjs && node --check phone-scanner.mjs && node --check dist/phone-scanner.js"
+    "check": "node --check dist/app.js && node --check dist/login.js && node --check dist/account-session.js && node --check accounts.mjs && node --check dist/model.js && node --check dist/receipt-library.js && node --check dist/receipt-ocr.js && node --check dist/policy-documents.js && node --check server.mjs && node --check storage.mjs && node --check api.mjs && node --check assistant.mjs && node --check scout-gateway.mjs && node --check scout-proxy.mjs && node --check desktop.mjs && node --check phone-scanner.mjs && node --check dist/phone-scanner.js"
   },
   "build": {
     "appId": "edu.uri.purchasepilot",
