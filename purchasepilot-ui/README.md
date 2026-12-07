@@ -72,3 +72,11 @@ Run `node receipt-relay.mjs` with Node.js 24 or later on a host with a publicly 
 Set `receiptRelayUrl` in `package.json` to the deployed HTTPS origin before packaging the desktop app. A developer can override the origin with `PURCHASEPILOT_RECEIPT_RELAY` when testing. End users get the address from the build.
 
 Each QR code authorizes one upload and expires after five minutes. The desktop uses a separate credential to retrieve the JPEG. It deletes the relay copy after saving to the signed-in user's local library. Cancellation, expiration, and service restart clear queued photos. The service holds no PurchasePilot account credentials.
+
+## Back up or restore account data
+
+In **Settings → Data & Integrations**, select **Create backup** to download a file with purchases, receipt photos, PDFs and emails, policy PDFs, protection plans, refunds, budgets, categories, preferences, and dismissed reminders. Keep the file private. It contains the original receipt files and purchase details. The backup can be up to 128 MiB.
+
+Sign in to the destination account, then select **Restore backup** and choose the file. Review the contents before restoring. If the destination already has data covered by the backup, **Replace data and restore** replaces that data together. Account credentials, two-step verification, sessions, saved card profiles, and integration connections stay with their original accounts.
+
+**Export receipts as JSON** remains available for purchase records.

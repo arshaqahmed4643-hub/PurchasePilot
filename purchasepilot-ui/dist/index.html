@@ -245,6 +245,13 @@
     <section class="panel settings-card" aria-labelledby="receipt-data-title">
       <h2 id="receipt-data-title">Receipt data</h2>
       <p>Your purchases and receipt files are saved to this account on this device.</p>
+      <div>
+        <button id="create-backup" class="button secondary" type="button">Create backup</button>
+        <button id="restore-backup" class="button secondary" type="button">Restore backup</button>
+        <input id="backup-file" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p>Backups contain private purchase data and receipt files. Keep the file somewhere safe.</p>
+      <p id="backup-status" role="status" hidden></p>
       <button id="export-data" class="button secondary" type="button">Export receipts as JSON</button>
     </section>
     <section class="panel settings-card" aria-labelledby="gmail-settings-title">
@@ -448,6 +455,21 @@
     <div class="dialog-actions">
       <button type="submit" value="cancel" class="button secondary" autofocus>Keep receipt</button>
       <button type="submit" value="delete" class="button danger confirm-delete">Delete receipt</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="backup-review" aria-labelledby="backup-review-title" aria-describedby="backup-review-message">
+  <form id="backup-restore-form">
+    <div class="dialog-heading"><h2 id="backup-review-title">Review backup</h2></div>
+    <div class="detail-body">
+      <p id="backup-review-date"></p>
+      <ul id="backup-review-contents"></ul>
+      <p id="backup-review-message"></p>
+      <p id="backup-error" class="form-error" role="alert" hidden></p>
+    </div>
+    <div class="dialog-actions">
+      <button id="backup-cancel" class="button secondary" type="button" autofocus>Cancel</button>
+      <button id="backup-apply" class="button primary" type="submit">Restore backup</button>
     </div>
   </form>
 </dialog>
