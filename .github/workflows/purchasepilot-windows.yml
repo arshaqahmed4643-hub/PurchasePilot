@@ -85,4 +85,4 @@ jobs:
           fi
           gh release create "$tag" "$installer" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "PurchasePilot $VERSION for Windows" \
-            --notes "Ask Scout connects to the hosted service after sign-in. This release includes the Windows x64 installer." --latest
+            --notes "This Windows x64 release includes account backup and restore under Settings → Data & Integrations." --latest
